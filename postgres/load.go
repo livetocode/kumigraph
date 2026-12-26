@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,13 +50,44 @@ type place struct {
 	row int
 }
 
-type triples struct {
-	uids   []int64
-	values [][]byte // a JSON string, or the uid of the target
+// triples are the nodes and the values of a predicate, one after the other: an export has millions of them, and most are
+// shorter than what Go needs to keep a value apart.
+type triples struct{ blocks [][]byte }
+
+const blockSize = 256 << 10
+
+// add copies value: a JSON string, or the uid of the target.
+func (t *triples) add(uid int64, value []byte) {
+	const head = 2 * binary.MaxVarintLen64
+	last := len(t.blocks) - 1
+	if last < 0 || len(t.blocks[last]) > 0 && len(t.blocks[last])+head+len(value) > blockSize {
+		t.blocks = append(t.blocks, nil) // it grows, for the predicates that have few values
+		last++
+	}
+	b := binary.AppendVarint(t.blocks[last], uid)
+	b = binary.AppendUvarint(b, uint64(len(value)))
+	t.blocks[last] = append(b, value...)
 }
 
-// Load fills an empty database from the RDF export of Dgraph, and keeps the uids. The export is held in
-// memory.
+// drain gives each triple once, and frees the memory on the way. f must not keep value.
+func (t *triples) drain(f func(uid int64, value []byte) error) error {
+	for i, b := range t.blocks {
+		t.blocks[i] = nil
+		for len(b) > 0 {
+			uid, n := binary.Varint(b)
+			size, m := binary.Uvarint(b[n:])
+			b = b[n+m:]
+			if err := f(uid, b[:size]); err != nil {
+				return err
+			}
+			b = b[size:]
+		}
+	}
+	return nil
+}
+
+// Load fills an empty database from the RDF export of Dgraph, and keeps the uids. The values are held in
+// memory until they are copied.
 func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 	r := &Report{Nodes: map[string]int{}, Notes: map[string]int{}}
 	data, err := readTriples(in, r)
@@ -74,26 +106,25 @@ func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 	}
 	delete(data, "dgraph.type")
 	var maxUID int64
-	for i, v := range types.values {
-		uid := types.uids[i]
+	err = types.drain(func(uid int64, v []byte) error {
 		maxUID = max(maxUID, uid)
 		var name string
 		if err := json.Unmarshal(v, &name); err != nil {
-			return nil, err
+			return err
 		}
 		t := byName[name]
 		if t == nil {
 			r.note("type %s is not in the schema", name)
-			continue
+			return nil
 		}
 		if t.Interface {
-			continue
+			return nil
 		}
 		if p, ok := places[uid]; ok {
 			if p.t.t != t {
-				return nil, fmt.Errorf("the node %#x has two types, %s and %s", uid, p.t.t.Name, name)
+				return fmt.Errorf("the node %#x has two types, %s and %s", uid, p.t.t.Name, name)
 			}
-			continue
+			return nil
 		}
 		tb := tables[t.Name]
 		if tb == nil {
@@ -103,6 +134,10 @@ func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 		places[uid] = place{tb, len(tb.uids)}
 		tb.uids = append(tb.uids, uid)
 		r.Nodes[t.Name]++
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	byPred := map[string]map[*model.Type]*model.Field{}
@@ -126,22 +161,22 @@ func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 	for _, pred := range names {
 		d := data[pred]
 		delete(data, pred)
-		for i, uid := range d.uids {
+		err := d.drain(func(uid int64, v []byte) error {
 			maxUID = max(maxUID, uid)
 			p, ok := places[uid]
 			if !ok {
 				r.note("%s on a node without a type", pred)
-				continue
+				return nil
 			}
 			f := byPred[pred][p.t.t]
 			if f == nil {
 				r.note("%s on a %s, that does not have this field", pred, p.t.t.Name)
-				continue
+				return nil
 			}
 			if f.Kind == model.Link {
-				dst, err := strconv.ParseInt(string(d.values[i]), 0, 64)
+				dst, err := strconv.ParseInt(string(v), 0, 64)
 				if err != nil {
-					return nil, fmt.Errorf("%s of %#x: %w", pred, uid, err)
+					return fmt.Errorf("%s of %#x: %w", pred, uid, err)
 				}
 				if q, ok := places[dst]; !ok {
 					r.note("%s to a node that does not exist anymore", f)
@@ -150,11 +185,15 @@ func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 				} else {
 					edges[f] = append(edges[f], [2]int64{uid, dst})
 				}
-				continue
+				return nil
 			}
-			if err := p.scalar(f, d.values[i], r); err != nil {
-				return nil, fmt.Errorf("%s of %#x: %w", pred, uid, err)
+			if err := p.scalar(f, v, r); err != nil {
+				return fmt.Errorf("%s of %#x: %w", pred, uid, err)
 			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	pairs := s.join(edges, places, r)
@@ -177,8 +216,14 @@ func member(t, m *model.Type) bool {
 func readTriples(in io.Reader, r *Report) (map[string]*triples, error) {
 	out := map[string]*triples{}
 	b := bufio.NewReaderSize(in, 1<<20)
+	var line []byte
 	for {
-		line, err := b.ReadBytes('\n')
+		part, err := b.ReadSlice('\n')
+		line = append(line[:0], part...) // the same memory for each line
+		for errors.Is(err, bufio.ErrBufferFull) {
+			part, err = b.ReadSlice('\n')
+			line = append(line, part...)
+		}
 		if len(line) == 0 && errors.Is(err, io.EOF) {
 			return out, nil
 		}
@@ -232,7 +277,7 @@ func readTriples(in io.Reader, r *Report) (map[string]*triples, error) {
 			t = &triples{}
 			out[string(pred)] = t
 		}
-		t.uids, t.values = append(t.uids, uid), append(t.values, v)
+		t.add(uid, v)
 		r.Triples++
 	}
 }

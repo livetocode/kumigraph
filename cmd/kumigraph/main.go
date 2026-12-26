@@ -188,6 +188,7 @@ func importRDF(ctx context.Context, s *server.Server, input, name string) {
 		slog.Info("import: "+what, append(fields, "duration", logs.Seconds(time.Since(start)))...)
 	}
 	check(s.Store.CreateTables(ctx))
+	step("reading; it needs about 1.3 times the size of the uncompressed file in memory")
 	r, err := s.Store.Load(ctx, in)
 	if r != nil {
 		nodes := 0

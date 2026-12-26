@@ -182,7 +182,7 @@ curl -fOJ -H "X-Dgraph-AuthToken: $TOKEN" 'localhost:8080/admin/export?task=0x1'
 
 Several servers need a shared volume for this (`export.admin`). A download removes nothing.
 
-- **Into Kumigraph**, in an empty database: `kumigraph -db "$NEW" -schema schema.graphql -import g01.rdf.gz`.
+- **Into Kumigraph**, in an empty database: `kumigraph -db "$NEW" -schema schema.graphql -import g01.rdf.gz`. See [the memory that it needs](MIGRATION.md#2-try-a-copy).
 - **Into Dgraph**: `dgraph live -s g01.schema.gz -f g01.rdf.gz`, then send the GraphQL schema. A new Dgraph must first reserve the identifiers: `curl 'zero:6080/assign?what=uids&num=…'`.
 - Prefer `rdf`: `json` loses the type of the values, so the passwords.
 - Fields that are set aside are not exported; the log names them. S3 and Minio are not supported.
