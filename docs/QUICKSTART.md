@@ -5,12 +5,12 @@ Five minutes, with Docker. You get a GraphQL API with filters, relations and mut
 ## 1. Start
 
 ```bash
-git clone <this repository> && cd kumigraph
-docker compose up --build -d
+git clone https://github.com/livetocode/kumigraph.git && cd kumigraph
+docker compose up -d
 ```
 
-This starts PostgreSQL 18, and Kumigraph on `http://localhost:8080` with the schema [`examples/bookshop.graphql`](../examples/bookshop.graphql).
-Is the port taken, by a Dgraph for example? Use `KUMIGRAPH_PORT=8090 docker compose up --build -d`, and that port below.
+This starts PostgreSQL 18, and Kumigraph from [Docker Hub](https://hub.docker.com/r/livetocode/kumigraph), on `http://localhost:8080` with the schema [`examples/bookshop.graphql`](../examples/bookshop.graphql).
+Is the port taken, by a Dgraph for example? Use `KUMIGRAPH_PORT=8090 docker compose up -d`, and that port below.
 
 ```bash
 curl -s localhost:8080/health

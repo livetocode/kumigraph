@@ -69,9 +69,12 @@ PostgreSQL is already there, already backed up, and offered by every cloud. If y
 ## Start
 
 ```bash
-docker compose up --build -d
+git clone https://github.com/livetocode/kumigraph.git && cd kumigraph
+docker compose up -d
 curl -s localhost:8080/graphql -H 'Content-Type: application/graphql' -d '{ queryBook { title } }'
 ```
+
+The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64.
 
 Then follow the [quick start](docs/QUICKSTART.md): five minutes, from an empty database to a schema change.
 

@@ -1,5 +1,5 @@
 image:
-  repository: kumigraph
+  repository: livetocode/kumigraph  # on Docker Hub
   tag: ""  # appVersion by default
   pullPolicy: IfNotPresent
 imagePullSecrets: []

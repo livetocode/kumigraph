@@ -7,21 +7,24 @@ Installing, watching, saving and changing a Kumigraph in production.
 
 ## Install
 
-The image is about 20 MB, without a shell and without rights. It holds the three programs: `kumigraph`, `relay` and `record`.
+The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64. It is about 20 MB, without a shell and without rights. It holds three programs: `kumigraph`, which it starts, `relay` and `record`.
 
 ```bash
-docker build -t registry.example.com/kumigraph:0.2.0 --build-arg VERSION=0.2.0 .
+docker run --rm livetocode/kumigraph:0.2.0 -help
+docker run --rm --entrypoint /relay livetocode/kumigraph:0.2.0 -help
 ```
+
+In production, name an exact version: `latest` and `0.2` move with the releases. The chart uses the version that it was made for.
 
 PostgreSQL is not in the chart: use the one that you operate, or an operator. With [CloudNativePG](https://cloudnative-pg.io), the secret `<cluster>-app` already has the right key (`uri`).
 
 ```bash
-helm install kumigraph deploy/helm/kumigraph --set image.repository=registry.example.com/kumigraph \
-  --set database.existingSecret=pg-app --set-file schema=schema.graphql
+helm install kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-app --set-file schema=schema.graphql
 ```
 
 | Value of the chart | Effect |
 |---|---|
+| `image.repository`, `image.tag` | Another registry, such as a mirror of your company, or another version |
 | `replicas` | 2 by default. They follow each other's schema changes within 2 seconds |
 | `whitelist`, `adminToken.existingSecret` | Who can administer: the address **and** the token |
 | `schema` | Only for an empty database. The database then keeps the schema |

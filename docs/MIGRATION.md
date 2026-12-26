@@ -62,7 +62,7 @@ application ──> relay ──> active database (answers)
 relay -dgraph http://dgraph:8080 -kumigraph http://kumigraph:8080 -file relay.db -addr 127.0.0.1:8099
 ```
 
-The application uses the address of the relay instead of the one of Dgraph. Nothing else changes. On Kubernetes: `relay.enabled=true` and `relay.dgraph=http://dgraph-alpha:8080` in the chart.
+`relay` is in the image of Kumigraph: `--entrypoint /relay`. The application uses the address of the relay instead of the one of Dgraph. Nothing else changes. On Kubernetes: `relay.enabled=true` and `relay.dgraph=http://dgraph-alpha:8080` in the chart.
 
 ### Fill Kumigraph while the application runs
 

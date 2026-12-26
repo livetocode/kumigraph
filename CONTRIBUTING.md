@@ -33,7 +33,7 @@ GitHub Actions runs `./check.sh full`, builds the image, tries the quick start a
 A release is a tag. `release.yml` runs the same checks, then publishes the image on Docker Hub, for amd64 and arm64.
 
 1. Once: in *Settings → Secrets and variables → Actions*, add the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN`, an access token of Docker Hub that can read and write.
-2. Put the version in `version` and `appVersion` of `deploy/helm/kumigraph/Chart.yaml`, and commit.
+2. Put the version in `version` and `appVersion` of `deploy/helm/kumigraph/Chart.yaml`, and in the examples of `docs/OPERATIONS.md`, and commit.
 3. `git tag v0.2.0 && git push origin v0.2.0`.
 
 The site is `docs/`: in *Settings → Pages*, choose *Deploy from a branch*, `main`, `/docs`.
