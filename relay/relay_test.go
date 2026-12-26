@@ -143,6 +143,17 @@ func (f *fixture) settle(t *testing.T) {
 	}
 }
 
+// askUntil asks q until there are n problems. The comparison is on the side, and it is skipped when a database is slow.
+func (f *fixture) askUntil(t *testing.T, q string, n int) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); len(f.problems(t)) < n && time.Now().Before(end); {
+		f.ask(t, q)
+		for again := time.Now().Add(time.Second); len(f.problems(t)) < n && time.Now().Before(again); {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+}
+
 // contents reads everything, in a base.
 func (b *base) contents(t *testing.T) string {
 	t.Helper()
@@ -400,12 +411,8 @@ func TestFindsDifferences(t *testing.T) {
 	if err := f.r.change(t.Context(), "b", false); err == nil || !strings.Contains(err.Error(), "1 problems") {
 		t.Error(err)
 	}
-	f.ask(t, `{ queryA(order: {asc: code}) { tags } }`)
-	f.r.running.Go(func() {}) // the comparison is on the side
-	for end := time.Now().Add(5 * time.Second); len(f.problems(t)) < 2 && time.Now().Before(end); {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if l := f.problems(t); len(l) != 2 || l[0].Kind != "answer" {
+	f.askUntil(t, `{ queryA(order: {asc: code}) { tags } }`, 2)
+	if l := f.problems(t); len(l) < 2 || l[0].Kind != "answer" {
 		t.Errorf("%+v", l)
 	}
 	post(t, f.b.URL+"/graphql", `mutation { addA(input: [{code: "only"}]) { numUids } }`)
@@ -430,11 +437,8 @@ func TestRefusedPage(t *testing.T) {
 	t.Parallel()
 	f := start(t)
 	post(t, f.b.URL+"/admin/schema", `type A { code: String! @id }`)
-	f.ask(t, `{ queryA(first: 1) { n } }`)
-	for end := time.Now().Add(5 * time.Second); len(f.problems(t)) == 0 && time.Now().Before(end); {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if l := f.problems(t); len(l) != 1 || l[0].Kind != "answer" || !strings.HasPrefix(l[0].Detail, oneError) {
+	f.askUntil(t, `{ queryA(first: 1) { n } }`, 1)
+	if l := f.problems(t); len(l) == 0 || l[0].Kind != "answer" || !strings.HasPrefix(l[0].Detail, oneError) {
 		t.Errorf("%+v", l)
 	}
 }

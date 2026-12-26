@@ -50,7 +50,7 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 	for i, want := range []string{"kind=mutation operations=addA ", `operations="queryA aggregateA aggregateA"`, "kind=invalid", `graphql="mutation { addA(input: [{name: …}]) { numUids } }"`} {
-		if len(slow) != 4 || !strings.Contains(slow[i], want) || i == 0 && !strings.Contains(slow[i], "SELECT") {
+		if len(slow) != 4 || !strings.Contains(slow[i], want) || i == 0 && !strings.Contains(slow[i], "longest_sql=") {
 			t.Errorf("no %s in %q", want, slow)
 		}
 	}

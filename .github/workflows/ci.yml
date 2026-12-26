@@ -24,12 +24,6 @@ jobs:
     name: Tests on the oldest PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env: {POSTGRES_HOST_AUTH_METHOD: trust}
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
     env: {TEST_DATABASE_URL: "postgres://postgres@127.0.0.1:5432/postgres"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +32,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: "**/go.sum"
+      - name: Start PostgreSQL in memory, as check.sh does
+        run: |
+          docker run -d --name postgres --shm-size=1g --tmpfs /var/lib/postgresql/data -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -p 127.0.0.1:5432:5432 postgres:17-alpine -c fsync=off
+          timeout 60 sh -c 'until docker exec postgres pg_isready -q -h 127.0.0.1; do sleep 0.3; done'
       - run: go test -count=1 -p 2 -timeout 10m ./...
       - run: ./deploy/refresh-dev-test.sh postgres:17-alpine
   image:
