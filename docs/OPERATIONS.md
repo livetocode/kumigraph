@@ -10,8 +10,8 @@ Installing, watching, saving and changing a Kumigraph in production.
 The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64. It is about 20 MB, without a shell and without rights. It holds three programs: `kumigraph`, which it starts, `relay` and `record`.
 
 ```bash
-docker run --rm livetocode/kumigraph:0.2.0 -help
-docker run --rm --entrypoint /relay livetocode/kumigraph:0.2.0 -help
+docker run --rm livetocode/kumigraph:0.3.0 -help
+docker run --rm --entrypoint /relay livetocode/kumigraph:0.3.0 -help
 ```
 
 In production, name an exact version: `latest` and `0.2` move with the releases. The chart uses the version that it was made for.
@@ -57,6 +57,8 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 | `-max-body` | 64 MB | Size of a request |
 | `-max-answer` | a 16th of the memory, 16 to 128 MB | Size of an answer; all of them together take twice that |
 | `-max-nodes` | 1 million | Nodes that a query could give below one object, estimated |
+| `-poll-interval` | 1 s | How often the query of a subscription is asked again |
+| `-max-subscriptions` | 1000 | Subscriptions at once, and connections for them; 0 for no limit |
 | `-indexes` | `all` | `useful` only makes the indexes that are worth it |
 | `-require-audience` | off | Refuses a token without `aud`, when the schema gives an `Audience`. Turn it on when your identity provider serves several applications |
 | `-follow-fields` | off | See [below](#moving-a-field-to-an-interface) |
@@ -87,6 +89,9 @@ Behind a load balancer, each reading may reach another replica: the page then li
 | `kumigraph_pool_wait_seconds_total` | it grows: too few connections, or a slow PostgreSQL |
 | `kumigraph_schema_version` | it differs between servers for more than a minute |
 | `kumigraph_indexes_to_build` | it stays above 0 |
+
+**Subscriptions.** `kumigraph_subscriptions` counts them, and `kumigraph_subscription_queries` the distinct queries behind them: the second one is the load. `kumigraph_requests_total{kind="subscription"}` counts each time that they are asked.
+The proxies in front must let WebSockets through, and keep a connection that is silent for more than 30 seconds: Kumigraph sends a ping at that interval. When a server stops, its clients connect again to another one.
 
 **Probes.** `/health?live` only says that the program runs: use it for liveness. `/health` also asks PostgreSQL: use it for readiness. The chart does. A liveness probe that depends on the database would restart every server when the database is the one in trouble.
 

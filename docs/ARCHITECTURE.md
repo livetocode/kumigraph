@@ -51,6 +51,13 @@ sequenceDiagram
   H-->>C: JSON, the keys written by Go
 ```
 
+### Subscriptions
+
+The server asks the query again at an interval and compares the data, like Dgraph. The clients that send the same query with the same claims and the same expiry share one loop, so a thousand of them cost one query a second.
+These loops use at most half of the connections to PostgreSQL. A client that is slow to read gets the last answer, not all of them. Each replica has its own loops, and needs nothing from the others.
+
+`LISTEN`/`NOTIFY` would be faster to react, but would make each write slower, and would not tell which answers changed. It can come later without changing the clients.
+
 ## Packages
 
 | Package | Role | Origin |

@@ -77,6 +77,8 @@ type Relay struct {
 	work    chan struct{}
 	compare chan struct{}   // the room for the comparisons in progress
 	life    context.Context // until Close
+	sockets context.Context // the WebSockets with the active database, until another one is active
+	hangUp  context.CancelFunc
 	stop    context.CancelFunc
 	asked   chan struct{} // closed once the active database was asked for its schema
 	running sync.WaitGroup
@@ -112,6 +114,7 @@ func Open(c Config) (*Relay, error) {
 	r.metrics = newMetrics(r)
 	ctx, stop := context.WithCancel(context.Background())
 	r.life, r.stop = ctx, stop
+	r.sockets, r.hangUp = context.WithCancel(ctx)
 	r.running.Go(func() { r.copyWrites(ctx) })
 	r.running.Go(func() { r.watchSchema(ctx) })
 	r.running.Go(func() { r.watchSuspects(ctx) })
@@ -188,6 +191,8 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	write := req.Method == http.MethodPost || req.Method == http.MethodPut
 	switch {
+	case path == "/graphql" && server.IsWebSocket(req):
+		r.socket(w, req)
 	case path == "/mutate" || strings.HasPrefix(path, "/mutate/") || path == "/commit":
 		refuse(w, http.StatusNotImplemented, "the relay cannot copy the writes of DQL: use /graphql")
 	case write && (path == "/graphql" || path == "/admin/schema" || path == "/alter" || path == "/admin"), path == "/graphql" && req.Method == http.MethodGet:
@@ -196,6 +201,18 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		active, _ := r.roles()
 		r.proxies[active].ServeHTTP(w, req)
 	}
+}
+
+// socket joins the application and the active database for its subscriptions. They only read, so the other database does
+// not get them, and nothing is compared. After a switch the connection is cut: the application opens another one.
+func (r *Relay) socket(w http.ResponseWriter, req *http.Request) {
+	r.mu.Lock()
+	active, sockets := r.active, r.sockets
+	r.mu.Unlock()
+	ctx, stop := context.WithCancel(req.Context())
+	defer stop()
+	defer context.AfterFunc(sockets, stop)() //nolint:contextcheck // a switch ends the request too
+	r.proxies[active].ServeHTTP(w, req.WithContext(ctx))
 }
 
 func refuse(w http.ResponseWriter, code int, message string) {

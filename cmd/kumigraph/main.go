@@ -41,6 +41,8 @@ func main() {
 	whitelist := flag.String("whitelist", "", "addresses and networks that may use /admin and /alter, separated by commas; this machine always may")
 	recut := flag.Bool("recut", false, "cut again the words of the searches by term and fulltext, after a new version of Kumigraph changed them, and stop")
 	timeout := flag.Duration("timeout", time.Minute, "how long a request may last, 0 for no limit")
+	poll := flag.Duration("poll-interval", time.Second, "how often the query of a subscription is asked again, like poll-interval of Dgraph")
+	maxSubscriptions := flag.Int("max-subscriptions", 1000, "how many subscriptions there may be at once, and how many connections for them, 0 for no limit")
 	slow := flag.Duration("slow", time.Second, "write the requests that take longer in the log, with their SQL and without their variables, 0 for none")
 	maxBody := flag.Int64("max-body", 64, "size of the largest request, in MB, 0 for no limit")
 	flag.BoolVar(&x.Config.GraphQLDebug, "graphql-debug", false, "send the errors that would tell somebody about nodes that the rules of @auth hide, like --graphql debug=true of Dgraph; not for production")
@@ -58,6 +60,9 @@ func main() {
 
 	if *indexes != "all" && *indexes != "useful" {
 		log.Fatalf("-indexes is all or useful, not %s", *indexes)
+	}
+	if *poll < 10*time.Millisecond {
+		log.Fatalf("-poll-interval is too short: %s", *poll)
 	}
 	allowed, err := server.ParseAllowed(*whitelist)
 	check(err)
@@ -124,6 +129,7 @@ func main() {
 		return
 	}
 	s.Timeout, s.MaxBody, s.Slow, s.Follow = *timeout, *maxBody<<20, *slow, *follow
+	s.PollInterval, s.MaxSubscriptions = *poll, *maxSubscriptions
 	s.Store.Limits = postgres.Limits{Answer: *maxAnswer << 20, Answers: 2 * *maxAnswer << 20, Nodes: *maxNodes}
 	check(s.Start(ctx))
 	check(s.Store.ReadSizes(ctx))

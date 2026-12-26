@@ -157,9 +157,6 @@ func requestValidationErrors(t *testing.T) {
 	require.NoError(t, err, "Unable to unmarshal test cases from yaml.")
 
 	for _, tcase := range tests {
-		if strings.HasPrefix(tcase.Name, "subscription") {
-			continue // out of scope
-		}
 		t.Run(tcase.Name, func(t *testing.T) {
 			// -- Arrange --
 			var vars map[string]interface{}

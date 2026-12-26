@@ -45,7 +45,7 @@ var outOfScope = map[string]string{
 }
 
 // directives are taken out of the schema: what they do is out of scope.
-var directives = regexp.MustCompile(`@(lambda|lambdaOnMutate|withSubscription|key|extends|external|provides|requires)\b(\s*\([^)]*\))?`)
+var directives = regexp.MustCompile(`@(lambda|lambdaOnMutate|key|extends|external|provides|requires)\b(\s*\([^)]*\))?`)
 
 type runner struct {
 	t        *testing.T

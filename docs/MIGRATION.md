@@ -15,7 +15,7 @@ Kumigraph replaces a Dgraph that is used through GraphQL. This guide goes from "
 It does if your applications use `/graphql`, and `/admin` for the schema. Check first:
 
 - **DQL**: a call to `/query`, `/mutate` or `/commit`, or a Dgraph client for Go, Java, Python or JavaScript. It has to become GraphQL.
-- **Directives**: `@custom`, `@lambda`, `@default`, `@withSubscription`, `@key`. They are refused.
+- **Directives**: `@custom`, `@lambda`, `@default`, `@key`. They are refused.
 - **Vector search, filters on polygons, ACL, tenants**: not supported.
 
 Load your schema. This needs no database, and names what it refuses:
@@ -122,5 +122,6 @@ You can still return with an [export](OPERATIONS.md#export), that Dgraph reads.
 - Fields of type `ID`: each database gives its own values to new nodes. The relay warns at the start. With `@id` fields there is no problem.
 - With `@auth`, a copy uses the token of the user. If it expires during a long failure, the other database refuses it, and the relay reports it.
 - Writes in DQL are refused: the relay could not copy them.
+- Subscriptions go to the active database only, without comparison. A switch cuts them, and the clients connect again to the new one.
 - The queue holds the writes and their headers, tokens included. Only its owner can read the file: keep it that way.
 - `/relay/...` answers to the same machine, or to `-whitelist`, with the `-admin-token` if there is one.

@@ -10,5 +10,6 @@ Ideas, in the order in which they seem useful. All are options: behaving like Dg
 6. **`@default`**, which Dgraph has and Kumigraph refuses today.
 7. **SQL functions as mutations**, once reading has proved itself.
 8. **More in `@auth`**: rules on a field, a log of the writes, quotas.
+9. **Subscriptions that PostgreSQL wakes up**, instead of asking every second, if many different ones become a load.
 
-Not planned: DQL, `@custom`, `@lambda`, subscriptions, federation, vector search, sharding, another database than PostgreSQL. A good reason may change that.
+Not planned: DQL, `@custom`, `@lambda`, federation, vector search, sharding, another database than PostgreSQL. A good reason may change that.

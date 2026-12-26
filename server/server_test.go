@@ -74,7 +74,6 @@ func TestRefusedSchemas(t *testing.T) {
 		"custom":        {`type A { id: ID! n: String @custom(http: {url: "http://x", method: GET}) }`, "@custom"},
 		"default":       {`type A { id: ID! n: String @default(add: {value: "x"}) }`, "@default"},
 		"lambda":        {`type A { id: ID! n: String @lambda }`, "@lambda"},
-		"subscription":  {`type A @withSubscription { id: ID! n: String }`, "@withSubscription"},
 		"list of geo":   {`type A { id: ID! n: [Point] }`, "a list of Point"},
 		"long name":     {`type A` + strings.Repeat("a", 70) + ` { id: ID! n: String }`, "longer than"},
 		"interfaces":    {`interface I { id: ID! a: [J] @hasInverse(field: b) } interface J { id: ID! b: [I] } type A implements I & J { n: String }`, "between two interfaces"},

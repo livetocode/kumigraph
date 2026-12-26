@@ -212,7 +212,7 @@ Several fields can hold one text in several languages, with `@dgraph(pred: "Page
 
 ### Directives that are refused
 
-> **– Not supported.** `@custom`, `@remote`, `@lambda`, `@lambdaOnMutate`, `@default`, `@withSubscription`, and the ones of Apollo Federation (`@key`, `@extends`, `@external`, `@requires`,
+> **– Not supported.** `@custom`, `@remote`, `@lambda`, `@lambdaOnMutate`, `@default`, and the ones of Apollo Federation (`@key`, `@extends`, `@external`, `@requires`,
 > `@provides`). The schema is refused, with the name of the directive: nothing is accepted and then ignored.
 
 ## Queries
@@ -312,7 +312,36 @@ mutation { addShop(input: [{ name: "Harbor", at: { latitude: 45.50, longitude: -
 
 ### Subscriptions
 
-> **– Not supported.** `@withSubscription` is refused at the loading of the schema.
+A type with `@withSubscription` can be watched: the client gets the answer of its query, then a new one each time that its data changes.
+
+```graphql
+type Order @withSubscription { number: String! @id  status: String @search(by: [hash]) }
+```
+
+```graphql
+subscription { queryOrder(filter: { status: { eq: "open" } }) { number status } }
+```
+
+A subscription has one field: `getOrder`, `queryOrder` or `aggregateOrder`. It goes through a WebSocket on `/graphql`, with one of these protocols:
+
+| Protocol | Libraries |
+|---|---|
+| `graphql-transport-ws` | [graphql-ws](https://github.com/enisdenjo/graphql-ws), and the recent versions of Apollo, urql and Relay |
+| `graphql-ws` | the older `subscriptions-transport-ws`: the only one that Dgraph has |
+
+```js
+import { createClient } from "graphql-ws";
+
+const client = createClient({ url: "ws://localhost:8080/graphql", connectionParams: { "X-Auth-Token": token } });
+client.subscribe({ query: "subscription { queryOrder { number status } }" }, { next: console.log, error: console.error, complete: () => {} });
+```
+
+A browser cannot send headers with a WebSocket: the token goes in `connectionParams`, under the name of its header. The rules of `@auth` apply to each answer.
+
+> **= Same.** The server asks the query again every second (`-poll-interval`), and sends the answer when the data changed. Changes that follow each other within a second give one answer. The subscription ends with `complete` when the
+> token expires and when the schema changes: the client subscribes again.
+>
+> **+ Better.** The current protocol is accepted too. The number of subscriptions has a limit, `-max-subscriptions`. With `Dgraph.Allow-Origin`, a page of another site cannot open a WebSocket.
 
 ## Mutations
 
@@ -428,5 +457,5 @@ Send the whole new schema to `/admin/schema`, or use `updateGQLSchema` on `/admi
 |---|---|
 | **Look at these before migrating** | two operators on one field are refused; dates keep microseconds; some `@auth` rules are stricter |
 | **Better** | consistent inverse links; wider word search; conflicts retried; one SQL statement for each query; durable writes; transactional schema changes; `@cascade` and nested aggregates that Dgraph gets wrong |
-| **Not supported** | DQL, `@custom`, `@lambda`, `@default`, subscriptions, federation, vector search, filters on polygons, ACL and tenants |
+| **Not supported** | DQL, `@custom`, `@lambda`, `@default`, federation, vector search, filters on polygons, ACL and tenants |
 | **Limits of PostgreSQL** | `@search(by: [exact])` refuses a text above about 2,700 bytes once compressed; names of types have 63 characters at most |

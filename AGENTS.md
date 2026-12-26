@@ -14,7 +14,7 @@ A Go server that takes the GraphQL schema and requests of Dgraph, and keeps the 
 
 ## Rules
 - The same schema must give the same API and the same answers as Dgraph. When in doubt, the reference is dgraph-io/dgraph at commit `6c1f2b642395c6a7d61ac98668fa8d8585c33b55`, `graphql/`. An improvement that changes an answer is an option.
-- What is not supported is refused with a clear message, never half accepted. Out of scope: DQL, `@custom`, `@lambda`, subscriptions, federation, vector search, ACL.
+- What is not supported is refused with a clear message, never half accepted. Out of scope: DQL, `@custom`, `@lambda`, federation, vector search, ACL.
 - `schema/`, `authorization/` and `internal/x/` come from Dgraph: keep them close to the original, keep the notices, and say in the header what changed.
 - One SQL statement for each query field. Every value is a parameter. No N+1.
 - Never drop an error without a written reason. Each write has a test that reads the database again.

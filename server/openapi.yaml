@@ -20,6 +20,7 @@ paths:
       tags: [data]
       operationId: queryByAddress
       summary: A GraphQL request in the address
+      description: "With `Upgrade: websocket`, it opens a connection for the subscriptions, with the protocol `graphql-transport-ws` or `graphql-ws`."
       parameters:
         - {name: query, in: query, schema: {type: string}, example: "{ __schema { queryType { name } } }"}
         - {name: operationName, in: query, schema: {type: string}}

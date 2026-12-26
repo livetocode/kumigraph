@@ -24,8 +24,12 @@ import (
 )
 
 // ServeHTTP accepts what the /graphql of Dgraph does (graphql/admin/http.go): GET, and POST of JSON or of a
-// query alone, with or without gzip.
+// query alone, with or without gzip; and a WebSocket for the subscriptions.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if IsWebSocket(r) {
+		s.socket(w, r)
+		return
+	}
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
@@ -99,14 +103,17 @@ func send(w http.ResponseWriter, r *http.Request, resp *schema.Response) {
 	_, _ = resp.WriteTo(out)
 }
 
+// trap is for defer: a panic becomes an answer.
+func trap(resp **schema.Response) {
+	if p := recover(); p != nil {
+		log.Printf("panic: %v\n%s", p, debug.Stack())
+		*resp = schema.ErrorResponse(errors.New("Internal Server Error - a panic was trapped.  " +
+			"This indicates a bug in the GraphQL server.  A stack trace was logged."))
+	}
+}
+
 func (s *Server) respond(r *http.Request, do func(context.Context, *schema.Request) *schema.Response) (resp *schema.Response) {
-	defer func() {
-		if p := recover(); p != nil {
-			log.Printf("panic: %v\n%s", p, debug.Stack())
-			resp = schema.ErrorResponse(errors.New("Internal Server Error - a panic was trapped.  " +
-				"This indicates a bug in the GraphQL server.  A stack trace was logged."))
-		}
-	}()
+	defer trap(&resp)
 	req, err := ReadRequest(r, s.MaxBody)
 	if err == nil {
 		err = s.persisted.Find(req)

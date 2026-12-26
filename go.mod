@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/blevesearch/bleve/v2 v2.6.4
+	github.com/coder/websocket v1.8.17
 	github.com/dgraph-io/gqlgen v1.0.0
 	github.com/dgraph-io/gqlparser/v2 v2.2.2
 	github.com/go-jose/go-jose/v4 v4.1.9

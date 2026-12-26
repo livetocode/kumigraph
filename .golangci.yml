@@ -62,6 +62,8 @@ linters:
         linters: [nilerr]
       - path: postgres/store\.go
         linters: [contextcheck] # the sizes are read again on the side, longer than the request
+      - path: server/(subscription|websocket)\.go
+        linters: [contextcheck] # a subscription has the life of its connection or of the server
       - path: postgres/text_test\.go
         linters: [misspell]
       - path: ^compat/

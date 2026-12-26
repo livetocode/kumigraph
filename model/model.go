@@ -136,16 +136,16 @@ var Directives = map[string]directive{
 	"lambda":     unsupported,
 }
 
-// TypeDirectives is the same for the types. @generate only shapes the API, which is already built, and the rules of @auth
-// are read by the package schema.
-var TypeDirectives = map[string]bool{"generate": true, "dgraph": true, "auth": true, "secret": true}
+// TypeDirectives is the same for the types. @generate only shapes the API, which is already built, like @withSubscription,
+// and the rules of @auth are read by the package schema.
+var TypeDirectives = map[string]bool{"generate": true, "dgraph": true, "auth": true, "secret": true, "withSubscription": true}
 
 // Build reads the user types (defs) of a complete schema. predicates gives the Dgraph names by type and field.
 func Build(s *ast.Schema, defs []string, predicates map[string]map[string]string) (*Model, error) {
 	m := &Model{Types: map[string]*Type{}}
 	for _, name := range defs {
 		d := s.Types[name]
-		if d == nil || name == "Query" || name == "Mutation" {
+		if d == nil || name == "Query" || name == "Mutation" || name == "Subscription" {
 			continue
 		}
 		switch d.Kind {

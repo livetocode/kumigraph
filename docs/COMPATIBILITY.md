@@ -25,6 +25,8 @@ Two adaptations change what is checked:
 
 `compat/auth` does the same for `@auth` and `@secret`: 66 tests, with HS256 and with RS256.
 
+`compat/subscription` has 8 of the 9 tests of Dgraph on the subscriptions. The last one needs `@custom(dql: ...)`. The messages of the protocol were also compared with a real Dgraph.
+
 ## Side by side
 
 `TestSideBySide` sends 54 queries (unions, places, languages, empty and null filters, pages out of bounds, errors) and 60 with `@auth`. The expected answers were recorded from a real Dgraph.

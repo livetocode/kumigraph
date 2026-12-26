@@ -305,20 +305,29 @@ func (c *CustomClaims) validateAudience() error {
 // Claims checks the token of a request and returns what it says: the variables of the rules. Without a token there are
 // none, or an error when the schema is closed by default.
 func (a *AuthMeta) Claims(ctx context.Context, token string) (map[string]interface{}, error) {
+	claims, _, err := a.Verify(ctx, token)
+	return claims, err
+}
+
+// Verify is Claims, with the moment when the token expires, zero for never.
+func (a *AuthMeta) Verify(ctx context.Context, token string) (map[string]interface{}, time.Time, error) {
 	if a == nil {
-		return nil, nil
+		return nil, time.Time{}, nil
 	}
 	if token == "" {
 		if a.ClosedByDefault {
-			return nil, fmt.Errorf("a valid JWT is required but was not provided")
+			return nil, time.Time{}, fmt.Errorf("a valid JWT is required but was not provided")
 		}
-		return nil, nil
+		return nil, time.Time{}, nil
 	}
 	claims, err := a.validateJWTCustomClaims(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
-	return claims.AuthVariables, nil
+	if claims.ExpiresAt == nil {
+		return claims.AuthVariables, time.Time{}, nil
+	}
+	return claims.AuthVariables, claims.ExpiresAt.Time, nil
 }
 
 // validateThroughJWKUrl validates the JWT token against the given list of JWKUrls.

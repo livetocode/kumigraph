@@ -37,7 +37,7 @@ func newMetrics(s *Server) *metrics {
 	}
 	m := &metrics{
 		registry: prometheus.NewRegistry(),
-		requests: vec("requests_total", "HTTP requests on /graphql, by kind and result. A request with any error in its answer is an error.", "kind", "result"),
+		requests: vec("requests_total", "HTTP requests on /graphql, by kind and result, and each time that the query of a subscription is asked again. A request with any error in its answer is an error.", "kind", "result"),
 		durations: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "kumigraph_request_duration_seconds", Help: "Time to answer a request.",
 			Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30}}, []string{"kind"}),
 		inFlight:   prometheus.NewGauge(prometheus.GaugeOpts{Name: "kumigraph_requests_in_flight", Help: "Requests being answered."}),
@@ -131,13 +131,15 @@ var (
 	version     = prometheus.NewDesc("kumigraph_schema_version", "How many times the schema changed. It must be the same on all the servers of a database.", nil, nil)
 	toIndex     = prometheus.NewDesc("kumigraph_indexes_to_build", "Indexes that are being made in the background.", nil, nil)
 	connections = prometheus.NewDesc("kumigraph_pool_connections", "Connections to PostgreSQL.", []string{"state"}, nil)
+	subscribed  = prometheus.NewDesc("kumigraph_subscriptions", "Subscriptions that are open.", nil, nil)
+	polled      = prometheus.NewDesc("kumigraph_subscription_queries", "Queries that are asked again and again for them: the same one is shared.", nil, nil)
 	waited      = prometheus.NewDesc("kumigraph_pool_wait_seconds_total", "Time that the requests waited for a connection.", nil, nil)
 	bytesUsed   = prometheus.NewDesc("kumigraph_database_bytes", "Size of the database on disk. Up to 5 minutes old.", nil, nil)
 	nodes       = prometheus.NewDesc("kumigraph_nodes", "Nodes of each type, as PostgreSQL estimates them. Up to 5 minutes old.", []string{"type"}, nil)
 )
 
 func (d database) Describe(c chan<- *prometheus.Desc) {
-	for _, one := range []*prometheus.Desc{up, version, toIndex, connections, waited, bytesUsed, nodes} {
+	for _, one := range []*prometheus.Desc{up, version, toIndex, subscribed, polled, connections, waited, bytesUsed, nodes} {
 		c <- one
 	}
 }
@@ -146,6 +148,11 @@ func (d database) Collect(c chan<- prometheus.Metric) {
 	gauge := func(desc *prometheus.Desc, v float64, labels ...string) {
 		c <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, v, labels...)
 	}
+	d.subscriptions.mu.Lock()
+	open, feeds := d.open, len(d.feeds)
+	d.subscriptions.mu.Unlock()
+	gauge(subscribed, float64(open))
+	gauge(polled, float64(feeds))
 	pool := d.Store.Pool
 	if pool == nil {
 		return

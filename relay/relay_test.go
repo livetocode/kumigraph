@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/livetocode/kumigraph/internal/testdb"
 	"github.com/livetocode/kumigraph/server"
@@ -661,4 +664,52 @@ func TestLargeAnswer(t *testing.T) {
 	if _, err := r.send(t.Context(), "a", &Entry{Path: "/", Header: http.Header{}}, 1999); err == nil {
 		t.Error("a large answer is compared")
 	}
+}
+
+// The subscriptions go to the active database, and their clients come back to the other one after a switch.
+func TestSubscriptions(t *testing.T) {
+	f := start(t)
+	const watched = input + "\ntype C @withSubscription { code: String! @id }"
+	if code, answer := post(t, f.http.URL+"/admin/schema", watched); code != http.StatusOK || strings.Contains(answer, "errors") {
+		t.Fatal(code, answer)
+	}
+	subscribe := func() (*websocket.Conn, func(want string)) {
+		t.Helper()
+		c, _, err := websocket.Dial(t.Context(), f.http.URL+"/graphql", &websocket.DialOptions{Subprotocols: []string{"graphql-transport-ws"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.CloseNow() })
+		hear := func(want string) {
+			t.Helper()
+			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+			defer stop()
+			if _, b, err := c.Read(ctx); err != nil || !strings.Contains(string(b), want) {
+				t.Fatalf("%s %v, want %s", b, err, want)
+			}
+		}
+		for _, text := range []string{`{"type":"connection_init"}`, `{"id":"1","type":"subscribe","payload":{"query":"subscription { queryC { code } }"}}`} {
+			if err := c.Write(t.Context(), websocket.MessageText, []byte(text)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hear("connection_ack")
+		return c, hear
+	}
+	c, hear := subscribe()
+	hear(`{"data":{"queryC":[]}}`)
+	post(t, f.http.URL+"/graphql", `mutation { addC(input: [{code: "x"}]) { numUids } }`)
+	hear(`{"data":{"queryC":[{"code":"x"}]}}`)
+	if code, answer := post(t, f.http.URL+"/relay/switch?to=b", ""); code != http.StatusOK {
+		t.Fatal(code, answer)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	if _, b, err := c.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("the connection with the old active database goes on: %s %v", b, err)
+	}
+	_, hear = subscribe()
+	hear(`{"data":{"queryC":[{"code":"x"}]}}`)
+	post(t, f.b.URL+"/graphql", `mutation { addC(input: [{code: "y"}]) { numUids } }`)
+	hear(`{"code":"y"}`)
 }

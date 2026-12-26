@@ -297,7 +297,10 @@ func (r *Relay) change(ctx context.Context, to string, force bool) error {
 		}
 		r.mu.Lock()
 		r.active, r.reachable = to, true
+		hangUp := r.hangUp
+		r.sockets, r.hangUp = context.WithCancel(r.life)
 		r.mu.Unlock()
+		hangUp()
 		return nil
 	})
 }

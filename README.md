@@ -83,9 +83,11 @@ Then follow the [quick start](docs/QUICKSTART.md): five minutes, from an empty d
 | Yes, if | No, if |
 |---|---|
 | Your applications use the GraphQL API of Dgraph | They use DQL, or a Dgraph client library |
-| You start a project, and want an API from a schema of types | You need `@custom`, `@lambda`, subscriptions or federation |
+| You start a project, and want an API from a schema of types | You need `@custom`, `@lambda` or federation |
 | Your data fits in one PostgreSQL | You need to shard writes across machines |
 | | You need vector search in the API |
+
+**And PostGraphile, or Hasura?** They start from the tables that you already have, and make an API from them. Kumigraph starts from a GraphQL schema, and makes the tables: the API is the one of Dgraph, and it does not read existing tables.
 
 A schema that asks for something that is not supported is refused, with its name. Nothing is accepted and then ignored.
 

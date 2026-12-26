@@ -1,0 +1,365 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/livetocode/kumigraph/schema"
+)
+
+// The tests of Dgraph on the subscriptions are in compat/subscription. Here is what they do not cover.
+
+const watched = `type A @withSubscription { n: String! @id v: Int }`
+
+type client struct {
+	*testing.T
+	conn *websocket.Conn
+}
+
+func serve(t *testing.T, input string, change func(*Server)) (*Server, string) {
+	t.Helper()
+	s := open(t, input)
+	s.PollInterval = 20 * time.Millisecond
+	if change != nil {
+		change(s)
+	}
+	ts := httptest.NewServer(s)
+	t.Cleanup(ts.Close)
+	t.Cleanup(s.Close)
+	return s, ts.URL
+}
+
+func dial(t *testing.T, url, protocol string) *client {
+	t.Helper()
+	conn, _, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{Subprotocols: []string{protocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return &client{t, conn}
+}
+
+func (c *client) say(text string) {
+	c.Helper()
+	if err := c.conn.Write(c.Context(), websocket.MessageText, []byte(text)); err != nil {
+		c.Fatal(err)
+	}
+}
+
+func (c *client) hear(want string) {
+	c.Helper()
+	ctx, stop := context.WithTimeout(c.Context(), 10*time.Second)
+	defer stop()
+	var m struct {
+		Type    string          `json:"type"`
+		ID      string          `json:"id"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := wsjson.Read(ctx, c.conn, &m); err != nil {
+		c.Fatalf("%v, want %s", err, want)
+	}
+	if got := strings.TrimSpace(m.Type + " " + m.ID + " " + string(m.Payload)); got != want {
+		c.Fatalf("%s\nwant %s", got, want)
+	}
+}
+
+func (c *client) closed(want websocket.StatusCode) {
+	c.Helper()
+	ctx, stop := context.WithTimeout(c.Context(), 10*time.Second)
+	defer stop()
+	_, b, err := c.conn.Read(ctx)
+	if got := websocket.CloseStatus(err); got != want {
+		c.Fatalf("%s %v, want %d", b, err, want)
+	}
+}
+
+func until(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !f(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
+	}
+}
+
+func (s *Server) counts() (open, feeds, conns int) {
+	s.subscriptions.mu.Lock()
+	defer s.subscriptions.mu.Unlock()
+	return s.open, len(s.feeds), s.conns
+}
+
+const ask1 = `{"id":"1","type":"subscribe","payload":{"query":"subscription($n: String!) { getA(n: $n) { v } }","variables":{"n":"x"}}}`
+
+func TestNewProtocol(t *testing.T) {
+	s, url := serve(t, watched, nil)
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init"}`)
+	c.hear("connection_ack")
+	c.say(`{"type":"ping","payload":{"a":1}}`)
+	c.hear(`pong  {"a":1}`)
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":null}}`)
+	must(t, s, `mutation { addA(input: [{n: "x", v: 1}]) { numUids } }`)
+	c.hear(`next 1 {"data":{"getA":{"v":1}}}`)
+	must(t, s, `mutation { addA(input: [{n: "y", v: 1}]) { numUids } }`) // it changes nothing for this query
+	c.say(`{"id":"2","type":"subscribe","payload":{"query":"subscription { queryB { v } }"}}`)
+	c.hear(`error 2 [{"message":"Cannot query field \"queryB\" on type \"Subscription\". Did you mean \"queryA\"?","locations":[{"line":1,"column":16}]}]`)
+	c.say(`{"id":"2","type":"subscribe","payload":{"query":"mutation { deleteA(filter: {}) { numUids } }"}}`)
+	c.hear(`error 2 [{"message":"given GraphQL operation is not a subscription"}]`)
+	c.say(`{"id":"2","type":"subscribe","payload":{"query":"subscription { aggregateA { count } }"}}`)
+	c.hear(`next 2 {"data":{"aggregateA":{"count":2}}}`)
+	c.say(`{"id":"1","type":"complete"}`)
+	until(t, "the first one goes on", func() bool { open, feeds, _ := s.counts(); return open == 1 && feeds == 1 })
+	must(t, s, `mutation { updateA(input: {filter: {n: {eq: "x"}}, set: {v: 2}}) { numUids } }`)
+	c.say(ask1) // the name is free again
+	c.hear(`next 1 {"data":{"getA":{"v":2}}}`)
+	if err := s.Update(t.Context(), watched+` type B { v: Int }`); err != nil {
+		t.Fatal(err)
+	}
+	ends := map[string]bool{}
+	for range 2 {
+		var m message
+		if err := wsjson.Read(t.Context(), c.conn, &m); err != nil || m.Type != "complete" {
+			t.Fatal(m, err)
+		}
+		ends[m.ID] = true
+	}
+	if !ends["1"] || !ends["2"] {
+		t.Error(ends)
+	}
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":{"v":2}}}`)
+	_ = c.conn.CloseNow()
+	until(t, "the subscription of a client that left stays", func() bool { open, feeds, conns := s.counts(); return open+feeds+conns == 0 })
+}
+
+func TestNewProtocolCloses(t *testing.T) {
+	_, url := serve(t, watched, nil)
+	const begin = `{"type":"connection_init"}`
+	for name, tc := range map[string]struct {
+		say  []string
+		want websocket.StatusCode
+	}{
+		"before init":  {[]string{ask1}, unauthorized},
+		"twice":        {[]string{begin, begin}, tooManyInits},
+		"not JSON":     {[]string{"{"}, badMessage},
+		"unknown":      {[]string{begin, `{"type":"start"}`}, badMessage},
+		"no id":        {[]string{begin, `{"type":"subscribe","payload":{"query":"subscription { queryA { v } }"}}`}, badMessage},
+		"no query":     {[]string{begin, `{"type":"subscribe","id":"1"}`}, badMessage},
+		"bad payload":  {[]string{`{"type":"connection_init","payload":[]}`}, badMessage},
+		"the same id":  {[]string{begin, ask1, ask1}, sameID},
+		"long message": {[]string{begin, `{"type":"ping","payload":"` + strings.Repeat("x", maxMessage) + `"}`}, websocket.StatusMessageTooBig},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := dial(t, url, newProtocol)
+			for _, text := range tc.say {
+				c.say(text)
+			}
+			for {
+				ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+				_, _, err := c.conn.Read(ctx) // the answers before the end
+				stop()
+				if err == nil {
+					continue
+				}
+				if got := websocket.CloseStatus(err); got != tc.want {
+					t.Errorf("%v, want %d", err, tc.want)
+				}
+				return
+			}
+		})
+	}
+	dial(t, url, "mqtt").closed(noProtocol)
+}
+
+func TestOldProtocol(t *testing.T) {
+	s, url := serve(t, watched, nil)
+	c := dial(t, url, oldProtocol)
+	c.say(`{"type":"connection_init","payload":{}}`)
+	c.hear("connection_ack")
+	c.say(`{"type":"ka"}`)
+	c.hear("ka")
+	c.say(`{"type":"what","id":"9"}`)
+	c.hear(`error 9 {"message":"unknown operation message of type: what"}`)
+	c.say(`{"type":"start","payload":{"query":"subscription { queryA { v } }"}}`)
+	c.hear(`connection_error  {"message":"missing ID for start operation"}`)
+	c.say(`{"type":"start","id":"1","payload":{"query":"{ queryA { v } }"}}`)
+	c.hear(`error 1 {"message":"given GraphQL operation is not a subscription"}`)
+	c.hear("complete 1")
+	c.say(strings.Replace(ask1, "subscribe", "start", 1))
+	c.hear(`data 1 {"data":{"getA":null}}`)
+	c.say(`{"type":"start","id":"1","payload":{"query":"subscription { aggregateA { count } }"}}`)
+	c.hear(`data 1 {"data":{"aggregateA":{"count":0}}}`)
+	if open, feeds, _ := s.counts(); open != 1 || feeds != 1 {
+		t.Errorf("%d subscriptions and %d queries after a replacement", open, feeds)
+	}
+	c.say(`{"type":"stop","id":"1"}`)
+	c.hear("complete 1")
+	c.say(`{"type":"connection_terminate"}`)
+	c.closed(websocket.StatusNormalClosure)
+}
+
+// The same query with the same rights is asked once for all the clients, and another token does not share it.
+func TestSharedSubscription(t *testing.T) {
+	s, url := serve(t, `type T @withSubscription @auth(query: { rule: "query($USER: String!) { queryT(filter: {owner: {eq: $USER}}) { __typename } }" }) { owner: String! @search(by: [hash]) }`+"\n"+authLine, nil)
+	must(t, s, `mutation { addT(input: [{owner: "ann"}, {owner: "bob"}]) { numUids } }`)
+	begin := func(user string) *client {
+		c := dial(t, url, newProtocol)
+		c.say(`{"type":"connection_init","payload":{"x-auth":"` + sign(t, map[string]any{"ns": map[string]any{"USER": user}}) + `"}}`)
+		c.hear("connection_ack")
+		c.say(`{"id":"1","type":"subscribe","payload":{"query":"subscription { queryT { owner } }"}}`)
+		c.hear(`next 1 {"data":{"queryT":[{"owner":"` + user + `"}]}}`)
+		return c
+	}
+	ann, again, bob := begin("ann"), begin("ann"), begin("bob")
+	if open, feeds, _ := s.counts(); open != 3 || feeds != 2 {
+		t.Fatalf("%d subscriptions, %d queries", open, feeds)
+	}
+	must(t, s, `mutation { addT(input: [{owner: "ann"}]) { numUids } }`)
+	for _, c := range []*client{ann, again} {
+		c.hear(`next 1 {"data":{"queryT":[{"owner":"ann"},{"owner":"ann"}]}}`)
+	}
+	must(t, s, `mutation { addT(input: [{owner: "bob"}]) { numUids } }`)
+	bob.hear(`next 1 {"data":{"queryT":[{"owner":"bob"},{"owner":"bob"}]}}`) // and not the one of ann before
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init","payload":{"X-Auth":"nonsense"}}`)
+	c.hear("connection_ack")
+	c.say(`{"id":"1","type":"subscribe","payload":{"query":"subscription { queryT { owner } }"}}`)
+	c.hear(`error 1 [{"message":"unable to parse jwt token:token is malformed: token contains an invalid number of segments"}]`)
+}
+
+func TestSubscriptionLimit(t *testing.T) {
+	s, url := serve(t, watched, func(s *Server) { s.MaxSubscriptions = 1 })
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init"}`)
+	c.hear("connection_ack")
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":null}}`)
+	c.say(strings.Replace(ask1, `"id":"1"`, `"id":"2"`, 1))
+	c.hear(`error 2 [{"message":"the server already has 1 subscriptions: try again later"}]`)
+	_, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{Subprotocols: []string{newProtocol}})
+	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Error(err)
+	}
+	_ = c.conn.CloseNow()
+	until(t, "the room is not given back", func() bool { open, _, conns := s.counts(); return open+conns == 0 })
+}
+
+// A client must connect again after a stop, so it is not told that its subscription is complete.
+func TestStopWithSubscriptions(t *testing.T) {
+	s, url := serve(t, watched, nil)
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init"}`)
+	c.hear("connection_ack")
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":null}}`)
+	ended := make(chan struct{})
+	go func() { s.Close(); close(ended) }()
+	c.closed(websocket.StatusGoingAway)
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("the server does not stop")
+	}
+}
+
+// While PostgreSQL is away the clients get one error, and the data once it is back.
+func TestSubscriptionFailure(t *testing.T) {
+	s, url := serve(t, watched, func(s *Server) { s.Timeout = 5 * time.Second })
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init"}`)
+	c.hear("connection_ack")
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":null}}`)
+	must(t, s, `mutation { addA(input: [{n: "x", v: 1}]) { numUids } }`)
+	c.hear(`next 1 {"data":{"getA":{"v":1}}}`)
+	if _, err := s.Store.Pool.Exec(t.Context(), `ALTER TABLE "A" RENAME TO away`); err != nil {
+		t.Fatal(err)
+	}
+	var m message
+	if err := wsjson.Read(t.Context(), c.conn, &m); err != nil || !strings.Contains(string(m.Payload), `"errors"`) || !strings.Contains(string(m.Payload), `"getA":null`) {
+		t.Fatal(m, err)
+	}
+	if _, err := s.Store.Pool.Exec(t.Context(), `ALTER TABLE away RENAME TO "A"`); err != nil {
+		t.Fatal(err)
+	}
+	c.hear(`next 1 {"data":{"getA":{"v":1}}}`)
+}
+
+// CORS does not protect a WebSocket: the server has to look at the origin.
+func TestWebSocketOrigin(t *testing.T) {
+	_, url := serve(t, watched+"\n# Dgraph.Allow-Origin \"https://a.example\"", nil)
+	for origin, allowed := range map[string]bool{"https://a.example": true, "https://b.example": false, url: true, "": true} {
+		h := http.Header{}
+		if origin != "" {
+			h.Set("Origin", origin)
+		}
+		conn, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{Subprotocols: []string{newProtocol}, HTTPHeader: h})
+		if err == nil {
+			_ = conn.CloseNow()
+		}
+		if (err == nil) != allowed || !allowed && resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%q: %v", origin, err)
+		}
+	}
+}
+
+// A client that does not read must not hold the others, and gets the last state only.
+func TestSlowSubscriber(t *testing.T) {
+	s, _ := serve(t, watched, nil)
+	one, err := s.subscribe(t.Context(), request(`subscription { aggregateA { count } }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := s.subscribe(t.Context(), request(`subscription { aggregateA { count } }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-two.updates
+	for i, n := range []string{"a", "b", "c"} {
+		must(t, s, `mutation { addA(input: [{n: "`+n+`"}]) { numUids } }`)
+		if got, want := string(<-two.updates), `{"data":{"aggregateA":{"count":`+string(rune('1'+i))+`}}}`; got != want {
+			t.Fatalf("%s, want %s", got, want)
+		}
+	}
+	if got := string(<-one.updates); got != `{"data":{"aggregateA":{"count":3}}}` {
+		t.Error(got)
+	}
+	s.leave(one)
+	s.leave(two)
+	s.leave(two) // nothing more happens
+	if open, feeds, _ := s.counts(); open != 0 || feeds != 0 {
+		t.Error(open, feeds)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := s.subscribe(ctx, request(`subscription { aggregateA { count } }`)); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Error(err)
+	}
+	if open, _, _ := s.counts(); open != 0 {
+		t.Error("a subscription that failed is still counted")
+	}
+}
+
+func request(query string) *schema.Request {
+	return &schema.Request{Query: query, Header: http.Header{}}
+}
+
+func sign(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secretkey-long-enough"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
