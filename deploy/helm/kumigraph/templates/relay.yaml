@@ -1,0 +1,75 @@
+{{- if .Values.relay.enabled }}
+{{- $name := printf "%s-relay" (include "kumigraph.name" .) }}
+# A StatefulSet never runs two pods of the same name: the relay must be alone, because it orders the writes.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  selector:
+    matchLabels: {{ include "kumigraph.selector" . | nindent 6 }}
+      app.kubernetes.io/component: relay
+  template:
+    metadata:
+      labels: {{ include "kumigraph.labels" . | nindent 8 }}
+        app.kubernetes.io/component: relay
+      {{- with .Values.podAnnotations }}
+      annotations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "kumigraph.pod" . | nindent 6 }}
+      terminationGracePeriodSeconds: 90
+      containers:
+        - name: relay
+          {{- include "kumigraph.image" . | nindent 10 }}
+          command: [/relay]
+          args:
+            - -addr=:8080
+            - {{ required "relay.dgraph: the address of the Dgraph to replace is required" .Values.relay.dgraph | printf "-dgraph=%s" | quote }}
+            - -kumigraph=http://{{ include "kumigraph.name" . }}:{{ .Values.service.port }}
+            - -active={{ .Values.relay.active }}
+            - -compare={{ .Values.relay.compare }}
+            - -file=/data/relay.db
+            {{- with .Values.whitelist }}
+            - {{ printf "-whitelist=%s" . | quote }}
+            {{- end }}
+            {{- range .Values.relay.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          {{- if .Values.adminToken.existingSecret }}
+          env: {{ include "kumigraph.token" . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+          # not /health, that asks the active database
+          livenessProbe: {httpGet: {path: /metrics, port: http}, periodSeconds: 10, failureThreshold: 6}
+          readinessProbe: {httpGet: {path: /metrics, port: http}, periodSeconds: 5}
+          resources: {{ toYaml .Values.relay.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.relay.storage.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests: {storage: {{ .Values.relay.storage.size | quote }}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+    app.kubernetes.io/component: relay
+spec:
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+  selector: {{ include "kumigraph.selector" . | nindent 4 }}
+    app.kubernetes.io/component: relay
+{{- end }}

@@ -1,0 +1,228 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/livetocode/kumigraph/postgres"
+)
+
+// Start prepares the database. The schema that the database keeps wins; input, the one of a file, is only for a database
+// that has none, whose tables are then made, or checked when they exist.
+func (s *Server) Start(ctx context.Context) error {
+	given := s.input
+	if err := s.Refresh(ctx); err != nil {
+		return err
+	}
+	if s.Store.Version > 0 {
+		if given != "" && given != s.input {
+			log.Print("the database keeps another schema than the file, which is ignored: send it to /admin/schema to change it")
+		}
+		s.build(ctx)
+		return nil
+	}
+	empty, err := s.Store.Empty(ctx)
+	switch {
+	case err != nil:
+		return err
+	case given == "" && !empty:
+		return errors.New("the database has tables and no schema: give the one that they were made for")
+	case given == "":
+		return nil
+	case empty:
+		_, err = s.Store.Migrate(ctx, nil, 0, s.Store.Layout, given)
+	default:
+		err = s.Store.Adopt(ctx, given)
+	}
+	if err != nil {
+		return err
+	}
+	s.Store.Version = 1
+	s.build(ctx)
+	return nil
+}
+
+// Update changes the schema, and the tables with it, while the server runs. The requests wait meanwhile. After an error
+// nothing has changed.
+func (s *Server) Update(ctx context.Context, input string) error {
+	next, err := compile(input)
+	if err != nil {
+		return err
+	}
+	if err := next.schema.Meta().AuthMeta().FetchJWKs(ctx); err != nil {
+		return err
+	}
+	if err := s.updating.take(ctx); err != nil {
+		return err
+	}
+	defer s.updating.leave()
+	if err := s.refresh(ctx); err != nil {
+		return err
+	}
+	if input == s.input {
+		return nil
+	}
+	next.layout.Trigram = s.Store.Trigram
+	var old *postgres.Layout
+	var follow []string
+	if s.Store.Version > 0 {
+		old = s.Store.Layout
+	}
+	if s.Follow && old != nil {
+		again, err := compile(s.input) // a copy: the requests use the other one, and it stays after an error
+		if err != nil {
+			return fmt.Errorf("the schema of the database: %w", err)
+		}
+		again.layout.Trigram = old.Trigram
+		old = again.layout
+		follow = old.Follow(next.layout)
+	}
+	s.building.stop() // it holds the tables
+	start := time.Now()
+	var aside []string
+	err = func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if aside, err = s.Store.Migrate(ctx, old, s.Store.Version, next.layout, input); err != nil {
+			return err
+		}
+		s.Store.Version++
+		s.use(next)
+		s.Store.Pool.Reset() // the connections know the statements of the old tables
+		return nil
+	}()
+	s.build(ctx)
+	if err != nil {
+		return err
+	}
+	log.Printf("schema version %d, in %.1f s", s.Store.Version, time.Since(start).Seconds())
+	if len(follow) > 0 {
+		log.Printf("fields that moved with their data: %s", strings.Join(follow, ", "))
+	}
+	if len(aside) > 0 {
+		log.Printf("not in the schema any more, and set aside: %s", strings.Join(aside, ", "))
+	}
+	return nil
+}
+
+// Refresh takes the last schema of the database, that another server may have changed.
+func (s *Server) Refresh(ctx context.Context) error {
+	if err := s.updating.take(ctx); err != nil {
+		return err
+	}
+	defer s.updating.leave()
+	return s.refresh(ctx)
+}
+
+func (s *Server) refresh(ctx context.Context) error {
+	version, input, err := s.Store.Saved(ctx)
+	if err != nil || version == s.Store.Version {
+		return err
+	}
+	if version == 0 {
+		return errors.New("the database does not keep its schema any more")
+	}
+	next, err := compile(input)
+	if err != nil {
+		return fmt.Errorf("the schema of the database: %w", err)
+	}
+	next.layout.Trigram = s.Store.Trigram
+	s.building.stop()
+	s.mu.Lock()
+	s.Store.Version = version
+	s.use(next)
+	s.Store.Pool.Reset()
+	s.mu.Unlock()
+	return nil
+}
+
+// Watch follows the changes of schema of the other servers, until ctx ends.
+func (s *Server) Watch(ctx context.Context) {
+	failed := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+		err := s.Refresh(ctx)
+		if err != nil && !failed && ctx.Err() == nil {
+			log.Printf("reading the schema: %v", err)
+		}
+		failed = err != nil
+	}
+}
+
+// building makes the indexes on the side.
+type building struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
+	left   []postgres.Index
+}
+
+func (b *building) stop() {
+	b.mu.Lock()
+	cancel, done := b.cancel, b.done
+	b.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+// Indexing lists the predicates whose indexes are being made.
+func (b *building) indexing() (predicates []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, i := range b.left {
+		predicates = append(predicates, i.Table+"."+i.Column)
+	}
+	return predicates
+}
+
+// build makes the indexes that are missing. The caller holds updating, or is alone. It goes on after the end of ctx, the
+// request that changed the schema.
+func (s *Server) build(ctx context.Context) {
+	b := &s.building
+	b.stop()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done, layout := make(chan struct{}), s.Store.Layout
+	b.mu.Lock()
+	b.cancel, b.done = cancel, done
+	b.mu.Unlock()
+	go func() {
+		defer close(done)
+		defer cancel()
+		_, err := s.Store.TuneTo(ctx, layout, func(left []postgres.Index) {
+			b.mu.Lock()
+			b.left = left
+			b.mu.Unlock()
+		})
+		if err != nil && ctx.Err() == nil {
+			log.Printf("making the indexes: %v", err)
+		}
+	}()
+}
+
+// Close stops what runs on the side, and waits for it: the exports, which leave nothing, and the indexes.
+func (s *Server) Close() {
+	s.end()
+	s.building.stop()
+	s.side.Wait()
+}
+
+// Wait returns once the indexes are made.
+func (s *Server) Wait() {
+	s.building.mu.Lock()
+	done := s.building.done
+	s.building.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}

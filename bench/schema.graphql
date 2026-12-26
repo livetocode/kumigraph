@@ -1,0 +1,63 @@
+# A bookshop. The data is made by generate.py.
+enum BookStatus { AVAILABLE BACKORDER OUT_OF_PRINT }
+enum OrderStatus { NEW PAID SHIPPED CANCELLED }
+
+type Publisher {
+  name: String! @id
+  country: String @search(by: [hash])
+  books: [Book] @hasInverse(field: publisher)
+}
+type Author {
+  handle: String! @id
+  name: String! @search(by: [term, exact])
+  bio: String @search(by: [fulltext])
+  born: Int @search
+  books: [Book] @hasInverse(field: authors)
+}
+type Category {
+  name: String! @id
+  books: [Book] @hasInverse(field: categories)
+}
+type Book {
+  isbn: String! @id
+  title: String! @search(by: [exact, term, regexp])
+  summary: String @search(by: [fulltext])
+  language: String @search(by: [hash])
+  status: BookStatus @search
+  pages: Int @search
+  price: Float @search
+  published: DateTime @search(by: [month])
+  publisher: Publisher
+  authors: [Author]
+  categories: [Category]
+  reviews: [Review] @hasInverse(field: book)
+}
+type Customer {
+  email: String! @id
+  name: String! @search(by: [term])
+  joined: DateTime @search(by: [day])
+  orders: [Order] @hasInverse(field: customer)
+  reviews: [Review] @hasInverse(field: customer)
+}
+type Order {
+  number: String! @id
+  placed: DateTime! @search(by: [hour])
+  status: OrderStatus @search
+  customer: Customer
+  lines: [OrderLine] @hasInverse(field: order)
+}
+type OrderLine {
+  key: String! @id
+  quantity: Int
+  price: Float
+  book: Book
+  order: Order
+}
+type Review {
+  key: String! @id
+  stars: Int @search
+  written: DateTime @search(by: [day])
+  text: String @search(by: [fulltext])
+  book: Book
+  customer: Customer
+}

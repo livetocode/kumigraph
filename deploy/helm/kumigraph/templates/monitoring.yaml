@@ -1,0 +1,27 @@
+{{- $root := . }}
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "kumigraph.name" . }}
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels: {{ include "kumigraph.selector" . | nindent 6 }}
+  endpoints:
+    - {port: http, path: /metrics, interval: {{ .Values.serviceMonitor.interval }}}
+{{- end }}
+{{- if .Values.dashboards.enabled }}
+{{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kumigraph.name" $root }}-dashboard-{{ base $path | trimSuffix ".json" }}
+  labels: {{ include "kumigraph.labels" $root | nindent 4 }}
+    {{- with $root.Values.dashboards.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+data:
+  {{ base $path }}: {{ $root.Files.Get $path | toJson }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,126 @@
+# Migrating from Dgraph
+
+Kumigraph replaces a Dgraph that is used through GraphQL. This guide goes from "would it work for us?" to "Dgraph is off", with a way back at each step.
+
+| Step | Risk | Way back |
+|---|---|---|
+| [1. Check that it fits](#1-check-that-it-fits) | none | |
+| [2. Try a copy](#2-try-a-copy) | none | |
+| [3. Run both](#3-run-both) | low: Dgraph still answers | Point the application at Dgraph |
+| [4. Switch](#4-switch) | the real one | One command |
+| [5. Finish](#5-finish) | | An export, then an import into Dgraph |
+
+## 1. Check that it fits
+
+It does if your applications use `/graphql`, and `/admin` for the schema. Check first:
+
+- **DQL**: a call to `/query`, `/mutate` or `/commit`, or a Dgraph client for Go, Java, Python or JavaScript. It has to become GraphQL.
+- **Directives**: `@custom`, `@lambda`, `@default`, `@withSubscription`, `@key`. They are refused.
+- **Vector search, filters on polygons, ACL, tenants**: not supported.
+
+Load your schema. This needs no database, and names what it refuses:
+
+```bash
+kumigraph -schema schema.graphql -ddl > /dev/null && echo "the schema fits"
+```
+
+Then read the notes *! Different* of [GRAPHQL.md](GRAPHQL.md). The usual one is a filter with two operators on one field.
+
+### Collect the real queries
+
+`record` is a relay that changes nothing, and keeps a few samples of each shape of query, with their variables, without headers or answers.
+
+```bash
+record -target http://dgraph:8080 -addr 127.0.0.1:8099 -out requests.jsonl
+```
+
+Point the application at it for a day, then send the samples to both databases. **The file holds real values**: treat it like the database.
+
+## 2. Try a copy
+
+Export Dgraph as RDF, and import it into an empty PostgreSQL:
+
+```bash
+curl -s dgraph:8080/admin -H 'Content-Type: application/json' -d '{"query":"mutation { export(input: {format: \"rdf\"}) { response { message } } }"}'
+kumigraph -db "$DATABASE_URL" -schema schema.graphql -import g01.rdf.gz
+kumigraph -db "$DATABASE_URL" -addr 127.0.0.1:8090
+```
+
+Identifiers (`0x…`), passwords and links are kept. The import names what it cannot place, such as the data of a field that the schema no longer has.
+Point a test environment of your application at it.
+
+## 3. Run both
+
+The **relay** stands between the application and both databases. The active one answers. The other one gets the same writes in the same order, and the relay compares them.
+
+```
+application ──> relay ──> active database (answers)
+                  └─ queue on disk ──> other database (same writes, compared)
+```
+
+```bash
+relay -dgraph http://dgraph:8080 -kumigraph http://kumigraph:8080 -file relay.db -addr 127.0.0.1:8099
+```
+
+The application uses the address of the relay instead of the one of Dgraph. Nothing else changes. On Kubernetes: `relay.enabled=true` and `relay.dgraph=http://dgraph-alpha:8080` in the chart.
+
+### Fill Kumigraph while the application runs
+
+In this order, or writes may be missed:
+
+1. `POST /relay/pause`: writes go to Dgraph, and wait in the queue for Kumigraph.
+2. `POST /relay/clear-queue`: what comes before the export does not have to stay there.
+3. Export Dgraph, then import into Kumigraph.
+4. Start Kumigraph, then `POST /relay/resume`: the queue empties.
+
+A write made during the export is in the export and in the queue. Doing it again gives the same node. The exception is a type without `@id`: a node that was added during the export may exist twice. Stop the writes of these types for that time.
+
+### Watch the differences
+
+- `/dashboard` of the relay, or `GET /relay/status`: which database is active, the length of the queue, the problems.
+- `GET /relay/problems`: the last 1,000 problems, with their request. **It holds real values.**
+- `GET /metrics`, with the Grafana dashboard `deploy/grafana/relay.json`.
+
+| Problem | Meaning |
+|---|---|
+| `different` | A written node is not the same in both, even after reading it again |
+| `answer` | A read does not give the same answer, although nothing was written meanwhile |
+| `refused` | Only the active database accepted the write |
+| `unknown` | The active one did not answer, and the other one refused the write, or did it without giving a node to compare |
+| `twice` | The other one may have the write twice: the copy was interrupted, and the node has no `@id` |
+
+A page without a complete order (`first` without a sort on a unique field) may differ without an error: it is counted apart, as `page`.
+Leave the relay in place for as long as it takes to see all that your application does: nightly jobs, monthly reports.
+
+## 4. Switch
+
+```bash
+curl -X POST 'http://relay:8099/relay/switch?to=kumigraph'
+```
+
+New writes wait while the queue empties, then Kumigraph answers and Dgraph receives the copies. The relay refuses if the other database is late or down, or if there are problems left; `force=true` only lifts the last reason.
+
+**To go back**: `to=dgraph`. Dgraph has all the writes made meanwhile, so nothing is lost.
+
+## 5. Finish
+
+After some days without problems, point the application at Kumigraph directly, and remove the relay. Then only, consider `-follow-fields` and the other options that Dgraph does not have.
+You can still return with an [export](OPERATIONS.md#export), that Dgraph reads.
+
+## What the relay guarantees
+
+- A write is on disk before it is sent. If the relay stops, it is done again when it starts.
+- If the other database is down, its writes stay in the queue, and are done later.
+- A failure can leave a doubt about the writes in progress, that nobody got an answer for. It is reported.
+- If the queue cannot be written, the write is refused. The databases never diverge in silence.
+- Two writes on the same nodes go one after the other; the rest go in parallel.
+
+## Its limits
+
+- **One relay only**: it orders the writes in memory. It is therefore a single point of failure, for the time of the migration.
+- A write also waits for the disk of the relay, twice.
+- Fields of type `ID`: each database gives its own values to new nodes. The relay warns at the start. With `@id` fields there is no problem.
+- With `@auth`, a copy uses the token of the user. If it expires during a long failure, the other database refuses it, and the relay reports it.
+- Writes in DQL are refused: the relay could not copy them.
+- The queue holds the writes and their headers, tokens included. Only its owner can read the file: keep it that way.
+- `/relay/...` answers to the same machine, or to `-whitelist`, with the `-admin-token` if there is one.

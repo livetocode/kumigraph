@@ -1,0 +1,167 @@
+scalar Int64
+scalar UInt64
+scalar DateTime
+
+directive @dgraph(type: String, pred: String) on OBJECT | INTERFACE | FIELD_DEFINITION
+directive @id on FIELD_DEFINITION
+directive @secret(field: String!, pred: String) on OBJECT | INTERFACE
+
+"""
+Data about the GraphQL schema being served.
+"""
+type GQLSchema {
+	id: ID!
+	"""
+	Input schema (GraphQL types) that was used in the latest schema update.
+	"""
+	schema: String!
+	"""
+	The GraphQL schema that was generated from the 'schema' field: the one served at /graphql.
+	"""
+	generatedSchema: String!
+}
+
+type NodeState {
+	instance: String
+	address: String
+	status: String
+	group: String
+	version: String
+	"Time in seconds since the server started."
+	uptime: Int64
+	lastEcho: Int64
+	ongoing: [String]
+	"List of predicates for which indexes are built in the background."
+	indexing: [String]
+	ee_features: [String]
+}
+
+type MembershipState {
+	counter: UInt64
+	groups: [ClusterGroup]
+	zeros: [Member]
+	maxUID: UInt64
+	maxNsID: UInt64
+	maxTxnTs: UInt64
+	maxRaftId: UInt64
+	removed: [Member]
+	cid: String
+	namespaces: [UInt64]
+}
+
+type ClusterGroup {
+	id: UInt64
+	members: [Member]
+	tablets: [Tablet]
+	snapshotTs: UInt64
+	checksum: UInt64
+}
+
+type Member {
+	id: UInt64
+	groupId: UInt64
+	addr: String
+	leader: Boolean
+	amDead: Boolean
+	lastUpdate: UInt64
+	clusterInfoOnly: Boolean
+	forceGroupId: Boolean
+}
+
+type Tablet {
+	groupId: UInt64
+	predicate: String
+	force: Boolean
+	space: Int
+	remove: Boolean
+	readOnly: Boolean
+	moveTs: UInt64
+}
+
+type UpdateGQLSchemaPayload {
+	gqlSchema: GQLSchema
+}
+
+input UpdateGQLSchemaInput {
+	set: GQLSchemaPatch!
+}
+
+input GQLSchemaPatch {
+	schema: String!
+}
+
+input ExportInput {
+	"""
+	Data format for the export, "rdf" (the default) or "json"
+	"""
+	format: String
+	namespace: Int
+	"""
+	Directory of the server where the export makes its own. S3 and Minio are not supported.
+	"""
+	destination: String
+	accessKey: String
+	secretKey: String
+	sessionToken: String
+	"For S3 and Minio, so not supported. It does not anonymize."
+	anonymous: Boolean
+	"""
+	Rules to leave out or change the values, in the YAML of the option -anonymize. A text field without a rule stops the
+	export. Only in Kumigraph.
+	"""
+	anonymizeRules: String
+}
+
+type Response {
+	code: String
+	message: String
+}
+
+type ExportPayload {
+	response: Response
+	taskId: String
+}
+
+input TaskInput {
+	id: String!
+}
+
+enum TaskKind {
+	Backup
+	Export
+	Unknown
+}
+
+enum TaskStatus {
+	Queued
+	Running
+	Failed
+	Success
+	Unknown
+}
+
+type TaskPayload {
+	kind: TaskKind
+	status: TaskStatus
+	lastUpdated: DateTime
+}
+
+type Query {
+	getGQLSchema: GQLSchema
+	health: [NodeState]
+	state: MembershipState
+	"The state of an export."
+	task(input: TaskInput!): TaskPayload
+}
+
+type Mutation {
+	"""
+	Update the GraphQL schema. The data of the fields that are removed is kept aside.
+	"""
+	updateGQLSchema(input: UpdateGQLSchemaInput!): UpdateGQLSchemaPayload
+
+	"""
+	Starts an export of all the data, in the format of dgraph export.
+	"""
+	export(input: ExportInput!): ExportPayload
+}

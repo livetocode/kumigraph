@@ -1,0 +1,211 @@
+# Day 2 operations
+
+Installing, watching, saving and changing a Kumigraph in production.
+
+- [Install](#install) · [Configure](#configure) · [Secure](#secure) · [Watch](#watch) · [Diagnose](#diagnose)
+- [Change the schema](#change-the-schema) · [Back up](#back-up) · [Export](#export) · [Anonymize](#anonymize-for-development) · [Upgrade](#upgrade) · [Incidents](#incidents)
+
+## Install
+
+The image is about 20 MB, without a shell and without rights. It holds the three programs: `kumigraph`, `relay` and `record`.
+
+```bash
+docker build -t registry.example.com/kumigraph:0.2.0 --build-arg VERSION=0.2.0 .
+```
+
+PostgreSQL is not in the chart: use the one that you operate, or an operator. With [CloudNativePG](https://cloudnative-pg.io), the secret `<cluster>-app` already has the right key (`uri`).
+
+```bash
+helm install kumigraph deploy/helm/kumigraph --set image.repository=registry.example.com/kumigraph \
+  --set database.existingSecret=pg-app --set-file schema=schema.graphql
+```
+
+| Value of the chart | Effect |
+|---|---|
+| `replicas` | 2 by default. They follow each other's schema changes within 2 seconds |
+| `whitelist`, `adminToken.existingSecret` | Who can administer: the address **and** the token |
+| `schema` | Only for an empty database. The database then keeps the schema |
+| `extraArgs` | Options of the program, for example `["-timeout", "30s"]` |
+| `export.enabled`, `export.schedule`, `export.existingClaim` | An export on a volume, on a schedule. Nothing removes the old ones |
+| `export.admin` | Gives this volume to the servers too, for the mutation `export`. With several servers it must be `ReadWriteMany` |
+| `relay.enabled`, `relay.dgraph` | The relay of a [migration](MIGRATION.md). Always one only |
+| `serviceMonitor.enabled`, `dashboards.enabled` | Prometheus and Grafana |
+
+The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgraph and a shared volume of exports. It was not tried yet with CloudNativePG or with the operator of Prometheus.
+
+### Size
+
+- **PostgreSQL** does most of the work. Start with 2 CPUs and 4 GB for a database that fits in memory, with `shared_buffers` at a quarter of it, and `random_page_cost=1.1` on SSD.
+- **Kumigraph** needs 250m of CPU and 256 MB to start with, and 1 GB as a limit. Add replicas for simple queries, which cost more in Go than in SQL.
+- **Connections**: each server opens as many as `pool_max_conns` in the URL. Keep the sum under `max_connections`. With PgBouncer, use the session mode.
+
+## Configure
+
+`kumigraph -help` lists every option. The ones to know:
+
+| Option | Default | Role |
+|---|---|---|
+| `-db`, or `DATABASE_URL` | | The PostgreSQL URL |
+| `-addr` | `127.0.0.1:8090`; `:8080` in the image | Where to listen |
+| `-admin-token`, or `KUMIGRAPH_ADMIN_TOKEN` | none | The token of the administration |
+| `-whitelist` | this machine | The addresses that may administer |
+| `-timeout` | 1 min | Time of a request |
+| `-slow` | 1 s | Over this time, a request goes to the log |
+| `-max-body` | 64 MB | Size of a request |
+| `-max-answer` | a 16th of the memory, 16 to 128 MB | Size of an answer; all of them together take twice that |
+| `-max-nodes` | 1 million | Nodes that a query could give below one object, estimated |
+| `-indexes` | `all` | `useful` only makes the indexes that are worth it |
+| `-require-audience` | off | Refuses a token without `aud`, when the schema gives an `Audience`. Turn it on when your identity provider serves several applications |
+| `-follow-fields` | off | See [below](#moving-a-field-to-an-interface) |
+
+## Secure
+
+- [ ] Put TLS in front: an ingress or a mesh. Kumigraph speaks HTTP.
+- [ ] Use TLS to PostgreSQL too: `sslmode=verify-full` in the URL.
+- [ ] Set an admin token, and a `-whitelist` as narrow as possible. Behind a proxy, the address that counts is the one of the proxy.
+- [ ] Do not publish `/metrics`, `/dashboard` and `/state`: they are open, like in Dgraph, and name your types. An ingress that only lets `/graphql` through is enough.
+- [ ] Without `@auth` in the schema, whoever reaches `/graphql` can read and write everything. Use `@auth` with `ClosedByDefault`, or keep the address private.
+- [ ] Give Kumigraph a role of its own in PostgreSQL. It owns its database, and needs nothing in the others.
+
+## Watch
+
+**`/dashboard`** shows a server live: requests, times, errors, connections, slow requests, size, indexes being made, and each operation of the API. It reads `/metrics` from the browser, so it has the same access. The relay has its own.
+Behind a load balancer, each reading may reach another replica: the page then lists them, and shows one at a time.
+
+![The dashboard of Kumigraph](images/dashboard.png)
+
+**`/metrics`** is for Prometheus. The Grafana dashboards are in `deploy/grafana`. Alert on these first:
+
+| Metric | Alert when |
+|---|---|
+| `kumigraph_postgres_up` | it is 0 for a minute |
+| `kumigraph_requests_total{result="error"}` | its share grows |
+| `kumigraph_request_duration_seconds` | the 95th percentile passes your objective |
+| `kumigraph_pool_wait_seconds_total` | it grows: too few connections, or a slow PostgreSQL |
+| `kumigraph_schema_version` | it differs between servers for more than a minute |
+| `kumigraph_indexes_to_build` | it stays above 0 |
+
+**Probes.** `/health?live` only says that the program runs: use it for liveness. `/health` also asks PostgreSQL: use it for readiness. The chart does. A liveness probe that depends on the database would restart every server when the database is the one in trouble.
+
+## Diagnose
+
+**A slow request** is in the log, with its GraphQL and its longest SQL, and without its variables. To see how PostgreSQL runs it:
+
+```bash
+curl -s localhost:8080/graphql -H 'X-Kumigraph-Explain: analyze' -H "X-Dgraph-AuthToken: $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"query":"{ queryBook(first: 10) { title } }"}' | jq -r '.extensions.explain.statements[] | .sql, .plan'
+```
+
+| You see | Look at |
+|---|---|
+| `Seq Scan` on a large table | An `@search` that is missing, or `-indexes useful` on a table that has grown: run `kumigraph -tune -indexes useful` |
+| Estimates far from the real numbers | Statistics: `ANALYZE` |
+| Little time in SQL, much in the request | A large answer: page it |
+| *this query would give about … nodes* | A query that goes back and forth between types. Add `first`, or raise `-max-nodes` |
+| *expects only one filter function* | Two operators on one field: see [GRAPHQL.md](GRAPHQL.md#filters) |
+
+`/state` lists every field with its size, in the format of Dgraph: a quick way to find what fills the disk.
+
+## Change the schema
+
+```bash
+curl -s localhost:8080/admin/schema/validate --data-binary @schema.graphql                                   # checks, changes nothing
+curl -s localhost:8080/admin/schema -H "X-Dgraph-AuthToken: $TOKEN" --data-binary @schema.graphql            # applies
+```
+
+Send the whole schema. It is one transaction; requests wait for it, then go on. New indexes come afterwards, in the background: `kumigraph_indexes_to_build` counts them.
+
+- A field that you remove is **set aside**, with its data. Put it back, and the data is back.
+- To delete the data for good: `curl localhost:8080/alter -H "X-Dgraph-AuthToken: $TOKEN" -d '{"drop_attr": "Book.price"}'`.
+- To rename without losing data: `@dgraph(type: "OldName")` or `@dgraph(pred: "Book.oldName")`.
+
+### Moving a field to an interface
+
+In Dgraph a value belongs to a predicate: `title` in `Note` is `Note.title`; declared in its interface `Doc`, it is `Doc.title`. Moving the field therefore leaves its values behind. Kumigraph does the same by default.
+
+With `-follow-fields`, it recognizes the field by its type and its name, and keeps its values and links. The log names the fields.
+- **Not while Dgraph is still in use**: it would lose sight of these values, and the relay would report differences. Every server needs the same option.
+- `@dgraph(pred: ...)` keeps priority. Renaming an ordinary type still needs `@dgraph(type: ...)`.
+- When both the old and the new place have values, the change is refused and nothing is lost.
+
+## Back up
+
+Physical backups and recovery to a point in time are the job of PostgreSQL, and it does them well: CloudNativePG, pgBackRest, or the ones of your cloud. **Everything is in the database**, schema included; there is nothing to save in Kumigraph.
+
+Test a restore: start a Kumigraph on the restored database, and look at `/dashboard`.
+
+## Export
+
+An export is a logical copy, in the format of `dgraph export`. It is not a replacement for backups: use it to move data, or to go back to Dgraph.
+
+```bash
+kumigraph -db "$DATABASE_URL" -export /exports
+```
+
+It shows the database at one moment. Reads and writes go on; a change of schema waits for the end. It makes a directory `dgraph.r….u…` with the data, the GraphQL schema and the DQL schema.
+
+**Over HTTP**, as in Dgraph, the mutation `export` of `/admin` answers with a task at once. A mistake that shows within 3 seconds is in the answer.
+
+```graphql
+mutation { export(input: { format: "rdf" }) { response { message } taskId } }
+query { task(input: { id: "0x1" }) { status lastUpdated } }
+```
+
+Any server knows the last 100 tasks. If the server that makes the export disappears, the task becomes `Failed` after a minute. Then get the files (this address is not in Dgraph):
+
+```bash
+curl -fOJ -H "X-Dgraph-AuthToken: $TOKEN" 'localhost:8080/admin/export?task=0x1'
+```
+
+Several servers need a shared volume for this (`export.admin`). A download removes nothing.
+
+- **Into Kumigraph**, in an empty database: `kumigraph -db "$NEW" -schema schema.graphql -import g01.rdf.gz`.
+- **Into Dgraph**: `dgraph live -s g01.schema.gz -f g01.rdf.gz`, then send the GraphQL schema. A new Dgraph must first reserve the identifiers: `curl 'zero:6080/assign?what=uids&num=…'`.
+- Prefer `rdf`: `json` loses the type of the values, so the passwords.
+- Fields that are set aside are not exported; the log names them. S3 and Minio are not supported.
+
+## Anonymize, for development
+
+```bash
+kumigraph -db "$DATABASE_URL" -export /dev-data -anonymize rules.yaml
+```
+
+```yaml
+drop:                       # not in the export; a required text becomes empty
+  Message: ["*"]            # the whole type, with its nodes and the links to them
+  "*": [notes]              # in every type
+replace:                    # a pseudonym, the same everywhere for the same value
+  User: [name, email]
+  "*": [createdBy]
+mask:                       # kept, except the mail addresses and the values of the keys below
+  Order: [note]
+keys: [approvedBy]           # JSON keys, whose values are replaced in the texts of mask
+keep:
+  Book: [title, isbn]
+```
+
+- **Closed by default**: a text field (or a place, or an `@embedding`) without a rule stops the export, which names it. Numbers, dates, booleans, enums and links stay, unless they are in `drop`. A `@secret` is never exported.
+- With several rules for a field, the strictest wins: `drop`, `replace`, `mask`, `keep`.
+- The key of the pseudonyms is random, and is written nowhere: two exports have different ones.
+- Check the rules in continuous integration, without a database: `kumigraph -schema schema.graphql -anonymize rules.yaml`.
+- Over HTTP: give the text of the file in `anonymizeRules`. The option `anonymous` of Dgraph is about S3, and is refused.
+- **This lowers the risk, it does not guarantee anonymity.** A name written inside a text that you keep stays there. At the end, the log names the kept fields that hold mail addresses.
+
+## Upgrade
+
+1. Read the release notes. If they say so, run `kumigraph -recut` after the upgrade: it cuts the words of the searches again.
+2. Change the image. Replicas are replaced one by one; requests go on. (With the relay, there is only one: writes stop for a moment.)
+3. To go back, put the old image back.
+
+For a **new major version of PostgreSQL**, follow its own procedure. The statistics must be computed again: `ANALYZE`.
+
+## Incidents
+
+| Symptom | Meaning | Do |
+|---|---|---|
+| `/health` answers 503 | PostgreSQL does not answer | Look at PostgreSQL. Servers come back by themselves |
+| *the server is busy with other large answers* | The memory for answers is used | Page the large queries, or raise `-max-answer` with the memory |
+| *may be done or not* in an error | The connection was lost during a commit | Send it again: harmless with `upsert` |
+| `kumigraph_retries_total` grows fast | Many writers on the same nodes | Group these writes, or send them in order |
+| An export stays `Running` | It is large, or its server is stuck | Its log says when it ends |
+| Disk almost full | | `/state` for the largest fields; `/alter` for the ones set aside |

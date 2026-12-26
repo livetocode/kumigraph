@@ -1,0 +1,6 @@
+.git
+.bin
+bench
+docs
+*.md
+*.db

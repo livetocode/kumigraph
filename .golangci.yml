@@ -1,0 +1,71 @@
+# The rules of this code. The files taken from Dgraph (schema/ mostly) only follow the ones that find bugs: staying close
+# to the original makes it possible to compare them with a later version.
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - cyclop
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+  settings:
+    cyclop:
+      max-complexity: 40 # a recursive walk over a schema or a query is one long switch
+    errcheck:
+      check-type-assertions: false
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (*compress/gzip.Reader).Close
+    gosec:
+      excludes:
+        - G104 # errcheck does it
+        - G115 # conversions of integers: the sizes come from the program itself
+        - G304 # the files that the command line names
+        - G404 # the random numbers only spread the retries
+        - G706 # the log of a relay names the paths it was asked
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: error-return
+        - name: context-as-argument
+        - name: unused-parameter
+  exclusions:
+    rules:
+      - path: ^(schema|internal/x)/
+        linters: [cyclop, errorlint, gosec, revive, unparam, staticcheck, unconvert, misspell, contextcheck, noctx]
+      - path: _test\.go
+        linters: [cyclop, gosec, noctx, revive, errcheck, contextcheck, unparam, bodyclose]
+      - path: ^internal/x/
+        linters: [nilerr]
+      - path: postgres/store\.go
+        linters: [contextcheck] # the sizes are read again on the side, longer than the request
+      - path: postgres/text_test\.go
+        linters: [misspell]
+      - path: ^compat/
+        linters: [staticcheck, unused, errorlint, unconvert, misspell, govet]
+    paths: [tools]
+formatters:
+  enable: [gofmt]

@@ -1,0 +1,20 @@
+type Author {
+  handle: String! @id
+  name: String! @search(by: [term])
+  books: [Book] @hasInverse(field: authors)
+}
+
+type Book {
+  isbn: String! @id
+  title: String! @search(by: [term, exact])
+  price: Float @search
+  authors: [Author]
+  reviews: [Review] @hasInverse(field: book)
+}
+
+type Review {
+  id: ID!
+  stars: Int! @search
+  text: String @search(by: [fulltext])
+  book: Book!
+}

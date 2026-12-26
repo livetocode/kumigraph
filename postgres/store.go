@@ -1,0 +1,332 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/livetocode/kumigraph/internal/x"
+	"github.com/livetocode/kumigraph/plan"
+	"github.com/livetocode/kumigraph/schema"
+)
+
+// Store runs plans and mutations on one database.
+type Store struct {
+	*Layout
+	Pool   *pgxpool.Pool
+	Limits Limits
+	// Tuned keeps only the indexes of @search that are worth it for the data, instead of all of them (see Untuned).
+	Tuned bool
+	// Version is the one of the schema in the database, that the mutations check. 0 when the database does not keep it.
+	Version int64
+	// OnRetry is called with the reason, when a request has to be done again.
+	OnRetry func(reason string)
+
+	answers  atomic.Int64
+	sizes    sizes
+	contents struct {
+		sync.Mutex
+		last   *Contents
+		layout *Layout
+		at     time.Time
+	}
+}
+
+// Create makes the tables and the indexes in an empty database. All the indexes: Tune removes the ones that are not worth
+// it once the data is there.
+func (s *Store) Create(ctx context.Context) error {
+	tables, indexes := s.DDL()
+	for _, i := range indexes {
+		tables = append(tables, i.SQL)
+	}
+	_, err := s.Pool.Exec(ctx, strings.Join(tables, ";\n"))
+	return err
+}
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Read runs a plan and returns the JSON value of the field f.
+func (s *Store) Read(ctx context.Context, f schema.Field, n *plan.Node) ([]byte, x.GqlErrorList, error) {
+	var out []byte
+	var errs x.GqlErrorList
+	err := again(ctx, s.retried, func() (_ bool, err error) {
+		out, errs, err = s.read(ctx, s.Pool, f, n)
+		return true, err
+	})
+	if s.Version > 0 && oldSchema(err) {
+		return nil, nil, fmt.Errorf("%w (%w)", ErrOldSchema, err)
+	}
+	return out, errs, explained(err, true)
+}
+
+func (s *Store) read(ctx context.Context, q querier, f schema.Field, n *plan.Node) ([]byte, x.GqlErrorList, error) {
+	if err := s.allowed(n); err != nil {
+		return nil, nil, err
+	}
+	if n.Password != nil {
+		var err error
+		if n, err = s.checkPassword(ctx, q, n); err != nil {
+			return nil, nil, err
+		}
+	}
+	sql, args, err := s.Query(n)
+	if err != nil {
+		return nil, nil, err
+	}
+	if n.Aggregate == nil && len(n.Type.Members) > 0 {
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		rows, err := q.Query(ctx, sql, args...)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer rows.Close()
+		out, errs, err := encodeRows(f, n, func() ([]byte, error) {
+			if !rows.Next() {
+				return nil, rows.Err()
+			}
+			return rows.RawValues()[0], nil
+		}, func(size int) error { return s.take(ctx, size) })
+		if err != nil {
+			stop() // else Close would read the rest of the rows
+		}
+		return out, errs, err
+	}
+	var raw []byte
+	if err := q.QueryRow(ctx, sql, args...).Scan(&raw); err != nil {
+		return nil, nil, err
+	}
+	return encode(f, n, raw)
+}
+
+// Answer is what Read returns, for one field of a request.
+type Answer struct {
+	Data   []byte
+	Errors x.GqlErrorList
+	Err    error
+}
+
+const maxBatch = 200 // statements sent at once, below what the cache of prepared statements of pgx holds
+
+// ReadAggregates runs the plans of several aggregates. They are sent together: a dashboard asks for hundreds of counts,
+// and going to PostgreSQL and back takes longer than most of them.
+func (s *Store) ReadAggregates(ctx context.Context, fields []schema.Field, plans []*plan.Node) []Answer {
+	answers := make([]Answer, 0, len(plans))
+	for from := 0; from < len(plans); from += maxBatch {
+		to := min(from+maxBatch, len(plans))
+		answers = append(answers, s.readBatch(ctx, fields[from:to], plans[from:to])...)
+	}
+	return answers
+}
+
+func (s *Store) readBatch(ctx context.Context, fields []schema.Field, plans []*plan.Node) []Answer {
+	answers := make([]Answer, len(plans))
+	raws := make([][]byte, len(plans))
+	batch := &pgx.Batch{}
+	failed := len(plans) == 1
+	for i, n := range plans {
+		sql, args, err := s.Query(n)
+		if err == nil {
+			err = s.allowed(n)
+		}
+		if err != nil {
+			failed = true
+			break
+		}
+		batch.Queue(sql, args...).QueryRow(func(row pgx.Row) error { return row.Scan(&raws[i]) })
+	}
+	// An error stops the whole batch: each plan then runs alone, and has its own answer or error.
+	if failed || s.Pool.SendBatch(ctx, batch).Close() != nil {
+		for i, n := range plans {
+			a := &answers[i]
+			a.Data, a.Errors, a.Err = s.Read(ctx, fields[i], n)
+		}
+		return answers
+	}
+	for i, n := range plans {
+		a := &answers[i]
+		a.Data, a.Errors, a.Err = encode(fields[i], n, raws[i])
+	}
+	return answers
+}
+
+// Mutate runs one mutation in a transaction, for somebody who has the given access, and returns the JSON value of its
+// payload.
+//
+// Two mutations that write the same nodes may get in each other's way: a deadlock, or the same @id created
+// twice. PostgreSQL then cancels one of them, and it runs again. Dgraph gives an error, "Please retry".
+func (s *Store) Mutate(ctx context.Context, m schema.Mutation, access *plan.Access) ([]byte, x.GqlErrorList, error) {
+	for try := 1; ; try++ {
+		var out []byte
+		var errs x.GqlErrorList
+		var safe bool
+		err := again(ctx, s.retried, func() (_ bool, err error) {
+			out, errs, safe, err = s.mutate(ctx, m, access)
+			return safe, err
+		})
+		var pg *pgconn.PgError
+		var long *longText
+		if try < maxTries && errors.As(err, &long) {
+			if err = s.makeRoom(ctx, long); err == nil {
+				continue
+			}
+		}
+		if try == maxTries || !errors.As(err, &pg) || !retryable[pg.Code] {
+			if pg != nil && s.Version > 0 && oldSchema(pg) {
+				return nil, nil, ErrOldSchema
+			}
+			if err != nil {
+				return nil, errs, explained(err, safe) // out says what would have been done
+			}
+			return out, errs, nil
+		}
+		s.retried(map[string]string{"40001": "serialization", "40P01": "deadlock", "23505": "duplicate"}[pg.Code])
+		select {
+		case <-ctx.Done():
+			return nil, nil, explained(ctx.Err(), true)
+		case <-time.After(time.Duration(rand.IntN(10*try)) * time.Millisecond):
+		}
+	}
+}
+
+const maxTries = 5
+
+func (s *Store) retried(reason string) {
+	if s.OnRetry != nil {
+		s.OnRetry(reason)
+	}
+}
+
+const maxIndexed = 2600 // bytes
+
+// longText is the refusal of a text by an index. PostgreSQL does not always name the index.
+type longText struct {
+	error
+	columns map[[2]string]bool // table and column
+}
+
+func (e *longText) Unwrap() error { return e.error }
+
+// makeRoom handles a text that is too long for an index, about 2700 bytes. Dgraph has no such limit, so an index that only
+// makes the requests faster goes away instead of the text. The other requests go on meanwhile.
+func (s *Store) makeRoom(ctx context.Context, long *longText) error {
+	dropped := false
+	for _, i := range s.Indexes() {
+		if !i.Optional || !long.columns[[2]string{i.Table, i.Column}] || strings.Contains(i.SQL, "hash") || strings.Contains(i.SQL, "trgm") {
+			continue
+		}
+		log.Printf("dropping the index %s: %v", i.Name, long)
+		if _, err := s.Pool.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+quote(i.Name)); err != nil {
+			return err
+		}
+		dropped = true
+	}
+	if dropped {
+		return nil
+	}
+	return fmt.Errorf("a text is too long for an index of PostgreSQL, which takes about 2700 bytes: %w", long.error)
+}
+
+// serialization_failure, deadlock_detected and unique_violation
+var retryable = map[string]bool{"40001": true, "40P01": true, "23505": true}
+
+// begin makes sure, for the whole transaction, that the schema is still the one of this server: with another one, a
+// mutation could forget a column that it does not know. It is sent with BEGIN, so it costs no exchange.
+func (s *Store) begin() pgx.TxOptions {
+	if s.Version == 0 {
+		return pgx.TxOptions{}
+	}
+	return pgx.TxOptions{BeginQuery: fmt.Sprintf("BEGIN; SELECT pg_advisory_xact_lock_shared(%d); "+
+		"SELECT 1 / (max(version) = %d)::int FROM kumigraph.schema", schemaLock, s.Version)}
+}
+
+// oldSchema recognizes the errors of a server that does not know the last schema: the division of begin, or a read of a
+// table or of a column that does not exist any more.
+func oldSchema(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "22012" || pg.Code == "42P01" || pg.Code == "42703")
+}
+
+// mutate says with safe that nothing is written for sure. After a connection lost during the commit, nobody knows.
+func (s *Store) mutate(ctx context.Context, m schema.Mutation, access *plan.Access) (out []byte, errs x.GqlErrorList, safe bool, err error) {
+	safe = true
+	w := newWriter(ctx, s.Layout, m, access)
+	err = pgx.BeginTxFunc(ctx, s.Pool, s.begin(), func(tx pgx.Tx) (err error) {
+		defer func() { safe = err != nil }()
+		m.QueryField() // it gives the @cascade of the mutation to the payload
+		w.tx = tx
+		if err := w.mutate(m); err != nil {
+			return err
+		}
+		ids := make(plan.UIDs, len(w.roots))
+		for i, n := range w.roots {
+			ids[i] = uint64(n.uid)
+		}
+		out = []byte{'{'}
+		for i, f := range m.SelectionSet() {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, fmt.Sprintf("%q:", f.ResponseName())...)
+			switch f.Name() {
+			case schema.Typename:
+				out = append(out, fmt.Sprintf("%q", m.Type().Name())...)
+			case schema.NumUid:
+				out = append(out, fmt.Sprint(w.numUids)...)
+			case schema.Msg:
+				msg := `"Deleted"`
+				if w.numUids == 0 {
+					msg = `"No nodes were deleted"`
+				}
+				out = append(out, msg...)
+			default:
+				n, err := plan.Select(access, f)
+				if err != nil {
+					return err
+				}
+				n.Filter = plan.And{ids, orTrue(n.Filter)}
+				v, e, err := s.read(ctx, tx, f, n)
+				if err != nil {
+					return err
+				}
+				if v == nil {
+					v = []byte("null")
+				}
+				for _, one := range e {
+					one.Path = append([]any{m.ResponseName()}, one.Path...)
+				}
+				errs = append(errs, e...)
+				out = append(out, v...)
+			}
+		}
+		out = append(out, '}')
+		if m.MutationType() == schema.DeleteMutation { // the payload shows the nodes as they were
+			return w.delete()
+		}
+		return nil
+	})
+	if tooLongFor(err) && len(w.long) > 0 {
+		err = &longText{err, w.long}
+	}
+	return out, errs, safe, err
+}
+
+func orTrue(e plan.Expr) plan.Expr {
+	if e == nil {
+		return plan.And{}
+	}
+	return e
+}

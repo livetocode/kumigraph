@@ -1,0 +1,988 @@
+{
+ "a doc of another": {
+  "data": {
+   "updateMemo": null
+  },
+  "errors": "couldn't rewrite query for mutation updateMemo because authorization failed"
+ },
+ "a doc of his own": {
+  "data": {
+   "updateMemo": {
+    "memo": [
+     {
+      "code": "m1",
+      "owner": null,
+      "size": 4
+     }
+    ],
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "a guest cannot delete": {
+  "data": {
+   "deleteAccount": {
+    "msg": "No nodes were deleted",
+    "numUids": 0
+   }
+  },
+  "errors": ""
+ },
+ "a note for another": {
+  "data": {
+   "addNote": null
+  },
+  "errors": "mutation failed because authorization failed"
+ },
+ "a note for herself": {
+  "data": {
+   "addNote": {
+    "note": [
+     {
+      "code": "n1"
+     },
+     {
+      "code": "n2"
+     }
+    ],
+    "numUids": 2
+   }
+  },
+  "errors": ""
+ },
+ "a note without a token": {
+  "data": {
+   "addNote": null
+  },
+  "errors": "mutation failed because authorization failed"
+ },
+ "add accounts": {
+  "data": {
+   "addAccount": {
+    "account": [],
+    "numUids": 4
+   }
+  },
+  "errors": ""
+ },
+ "after the friends": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 32,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m1",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Memo",
+       "code": "m2",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n1",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n2",
+       "owner": {
+        "login": "ann"
+       }
+      }
+     ],
+     "friend": {
+      "login": "bob"
+     },
+     "friendOf": null,
+     "login": "ann"
+    },
+    {
+     "age": 40,
+     "docs": [],
+     "friend": null,
+     "friendOf": {
+      "login": "ann"
+     },
+     "login": "bob"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "cat"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "eve"
+    },
+    {
+     "age": 2,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "fay"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "root"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "after the upsert": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 32,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m2",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n1",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n2",
+       "owner": {
+        "login": "ann"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "ann"
+    },
+    {
+     "age": 40,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m1",
+       "owner": {
+        "login": "bob"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "bob"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "cat"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "eve"
+    },
+    {
+     "age": 2,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "fay"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "root"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "already there": {
+  "data": {
+   "addAccount": null
+  },
+  "errors": "couldn't rewrite mutation addAccount because failed to rewrite mutation payload because GraphQL debug: id bob already exists for field login inside type Account"
+ },
+ "already there: no rule": {
+  "data": {
+   "addRock": {
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "another password": {
+  "data": {
+   "updateAccount": {
+    "account": [
+     {
+      "age": 31,
+      "login": "ann"
+     }
+    ],
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "counts below": {
+  "data": {
+   "queryAccount": [
+    {
+     "docsAggregate": {
+      "codeMax": "n2",
+      "count": 3
+     },
+     "login": "ann"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "counts: admin": {
+  "data": {
+   "aggregateAccount": {
+    "ageMax": 40,
+    "count": 4
+   },
+   "aggregateDoc": {
+    "codeMin": "m1",
+    "count": 5
+   },
+   "aggregateNote": {
+    "count": 2
+   },
+   "aggregateSecret": {
+    "count": 0
+   }
+  },
+  "errors": ""
+ },
+ "counts: ann": {
+  "data": {
+   "aggregateAccount": {
+    "ageMax": 30,
+    "count": 1
+   },
+   "aggregateNote": {
+    "count": 2
+   },
+   "aggregateSecret": null
+  },
+  "errors": ""
+ },
+ "counts: nobody": {
+  "data": {
+   "aggregateBoth": null,
+   "aggregateMemo": {
+    "count": 1,
+    "sizeSum": 3
+   },
+   "aggregateSecret": null
+  },
+  "errors": ""
+ },
+ "delete through the interface": {
+  "data": {
+   "deleteDoc": {
+    "numUids": 2
+   }
+  },
+  "errors": ""
+ },
+ "delete with the level": {
+  "data": {
+   "deleteMemo": {
+    "memo": [
+     {
+      "code": "m1"
+     },
+     {
+      "code": "m5"
+     }
+    ],
+    "msg": "Deleted",
+    "numUids": 3
+   }
+  },
+  "errors": ""
+ },
+ "delete with the wrong level": {
+  "data": {
+   "deleteMemo": {
+    "msg": "No nodes were deleted",
+    "numUids": 0
+   }
+  },
+  "errors": ""
+ },
+ "delete without a token": {
+  "data": {
+   "deleteAccount": {
+    "msg": "Deleted",
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "docs: admin": {
+  "data": {
+   "queryDoc": [
+    {
+     "__typename": "Memo",
+     "code": "m1"
+    },
+    {
+     "__typename": "Memo",
+     "code": "m2"
+    },
+    {
+     "__typename": "Memo",
+     "code": "m3"
+    },
+    {
+     "__typename": "Note",
+     "code": "n1"
+    },
+    {
+     "__typename": "Note",
+     "code": "n2"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "docs: ann": {
+  "data": {
+   "queryDoc": [
+    {
+     "__typename": "Memo",
+     "code": "m1"
+    },
+    {
+     "__typename": "Memo",
+     "code": "m2"
+    },
+    {
+     "__typename": "Note",
+     "code": "n1"
+    },
+    {
+     "__typename": "Note",
+     "code": "n2"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "docs: nobody": {
+  "data": {
+   "queryDoc": [
+    {
+     "__typename": "Memo",
+     "code": "m1"
+    },
+    {
+     "__typename": "Note",
+     "code": "n2"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "error: filter on a password": {
+  "data": null,
+  "errors": "Field \"pin\" is not defined"
+ },
+ "error: password in a query": {
+  "data": null,
+  "errors": "Cannot query field \"pin\" on type \"Account\"."
+ },
+ "everything: admin": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 30,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m2",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n1",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n2",
+       "owner": {
+        "login": "ann"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "ann"
+    },
+    {
+     "age": 40,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m1",
+       "owner": {
+        "login": "bob"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "bob"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "cat"
+    },
+    {
+     "age": null,
+     "docs": [],
+     "friend": null,
+     "friendOf": null,
+     "login": "root"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "everything: ann": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 30,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m2",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n1",
+       "owner": {
+        "login": "ann"
+       }
+      },
+      {
+       "__typename": "Note",
+       "code": "n2",
+       "owner": {
+        "login": "ann"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "ann"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "everything: bob": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 40,
+     "docs": [
+      {
+       "__typename": "Memo",
+       "code": "m1",
+       "owner": {
+        "login": "bob"
+       }
+      }
+     ],
+     "friend": null,
+     "friendOf": null,
+     "login": "bob"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "everything: nobody": {
+  "data": {
+   "queryAccount": []
+  },
+  "errors": ""
+ },
+ "expired": {
+  "data": {
+   "queryRock": []
+  },
+  "errors": "couldn't rewrite query queryRock because unable to parse jwt token:token has invalid claims: token is expired"
+ },
+ "get": {
+  "data": {
+   "a": {
+    "login": "ann"
+   },
+   "b": null,
+   "d": {
+    "code": "m2"
+   },
+   "n": {
+    "code": "n2"
+   }
+  },
+  "errors": ""
+ },
+ "half of the notes": {
+  "data": {
+   "addNote": null
+  },
+  "errors": "mutation failed because authorization failed"
+ },
+ "has and cascade": {
+  "data": {
+   "a": [
+    {
+     "code": "m1",
+     "owner": null
+    },
+    {
+     "code": "m2",
+     "owner": {
+      "login": "ann"
+     }
+    }
+   ],
+   "b": [
+    {
+     "code": "m2",
+     "owner": {
+      "login": "ann"
+     }
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "introspection": {
+  "data": {
+   "__type": {
+    "fields": [
+     {
+      "name": "login"
+     },
+     {
+      "name": "age"
+     },
+     {
+      "name": "docs"
+     },
+     {
+      "name": "friend"
+     },
+     {
+      "name": "friendOf"
+     },
+     {
+      "name": "things"
+     },
+     {
+      "name": "docsAggregate"
+     }
+    ]
+   }
+  },
+  "errors": ""
+ },
+ "list in the token": {
+  "data": {
+   "queryFew": [
+    {
+     "name": "f1"
+    },
+    {
+     "name": "f3"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "make a friend": {
+  "data": {
+   "updateAccount": {
+    "account": [
+     {
+      "friend": null,
+      "login": "ann"
+     }
+    ],
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "nested notes": {
+  "data": {
+   "addMemo": {
+    "memo": [
+     {
+      "code": "m1",
+      "owner": {
+       "login": "bob"
+      }
+     }
+    ],
+    "numUids": 3
+   }
+  },
+  "errors": ""
+ },
+ "no list in the token": {
+  "data": {
+   "queryFew": []
+  },
+  "errors": ""
+ },
+ "not": {
+  "data": {
+   "addPlain": {
+    "numUids": 3,
+    "plain": []
+   }
+  },
+  "errors": ""
+ },
+ "not: ann": {
+  "data": {
+   "queryPlain": [
+    {
+     "name": "p2"
+    },
+    {
+     "name": "p3"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "not: nobody": {
+  "data": {
+   "queryPlain": []
+  },
+  "errors": ""
+ },
+ "null role": {
+  "data": {
+   "queryBoth": [],
+   "querySecret": []
+  },
+  "errors": ""
+ },
+ "number in the token": {
+  "data": {
+   "queryBoth": [
+    {
+     "name": "b1"
+    },
+    {
+     "name": "b2"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "number without the role": {
+  "data": {
+   "queryBoth": []
+  },
+  "errors": ""
+ },
+ "numbers": {
+  "data": {
+   "addBoth": {
+    "numUids": 3
+   },
+   "addFew": {
+    "numUids": 3
+   }
+  },
+  "errors": ""
+ },
+ "pages": {
+  "data": {
+   "queryDoc": [
+    {
+     "code": "m2"
+    }
+   ],
+   "queryNote": [
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n1"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "password: clerk": {
+  "data": {
+   "checkAccountPassword": {
+    "age": 30,
+    "login": "ann"
+   }
+  },
+  "errors": ""
+ },
+ "password: nobody there": {
+  "data": {
+   "checkAccountPassword": null
+  },
+  "errors": ""
+ },
+ "password: the new one": {
+  "data": {
+   "bob": {
+    "login": "bob"
+   },
+   "checkAccountPassword": {
+    "login": "ann"
+   }
+  },
+  "errors": ""
+ },
+ "password: the old one": {
+  "data": {
+   "checkAccountPassword": null
+  },
+  "errors": ""
+ },
+ "password: without the right": {
+  "data": {
+   "checkAccountPassword": null
+  },
+  "errors": ""
+ },
+ "password: wrong": {
+  "data": {
+   "checkAccountPassword": null
+  },
+  "errors": ""
+ },
+ "right audience": {
+  "data": {
+   "queryRock": [
+    {
+     "weight": 1
+    },
+    {
+     "weight": 7
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "role without the number": {
+  "data": {
+   "queryBoth": []
+  },
+  "errors": ""
+ },
+ "roles in a list": {
+  "data": {
+   "querySecret": [
+    {
+     "name": "s1"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "short password": {
+  "data": {
+   "addAccount": null
+  },
+  "errors": "mutation addAccount failed because Dgraph execution failed because Password too short, i.e. should have at least 6 chars"
+ },
+ "steal a friend": {
+  "data": {
+   "updateAccount": null
+  },
+  "errors": "couldn't rewrite query for mutation updateAccount because authorization failed"
+ },
+ "things": {
+  "data": {
+   "addAccount": {
+    "numUids": 5
+   }
+  },
+  "errors": ""
+ },
+ "union: admin": {
+  "data": {
+   "getAccount": {
+    "things": [
+     {
+      "__typename": "Rock",
+      "weight": 1
+     },
+     {
+      "__typename": "Secret",
+      "name": "s1"
+     },
+     {
+      "__typename": "Memo",
+      "code": "m4"
+     },
+     {
+      "__typename": "Memo",
+      "code": "m5"
+     }
+    ]
+   }
+  },
+  "errors": ""
+ },
+ "update through the interface": {
+  "data": {
+   "updateDoc": {
+    "doc": [
+     {
+      "code": "n1",
+      "public": true
+     }
+    ],
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "update without the team": {
+  "data": {
+   "updateMemo": {
+    "memo": [],
+    "numUids": 0
+   }
+  },
+  "errors": ""
+ },
+ "upsert: a new one": {
+  "data": {
+   "addAccount": {
+    "account": [],
+    "numUids": 1
+   }
+  },
+  "errors": ""
+ },
+ "upsert: another": {
+  "data": {
+   "addAccount": {
+    "account": [],
+    "numUids": 0
+   }
+  },
+  "errors": ""
+ },
+ "upsert: herself": {
+  "data": {
+   "addAccount": {
+    "account": [
+     {
+      "age": 32,
+      "login": "ann"
+     }
+    ],
+    "numUids": 0
+   }
+  },
+  "errors": ""
+ },
+ "what is left": {
+  "data": {
+   "queryAccount": [
+    {
+     "age": 32,
+     "login": "ann"
+    },
+    {
+     "age": 40,
+     "login": "bob"
+    },
+    {
+     "age": null,
+     "login": "eve"
+    },
+    {
+     "age": 2,
+     "login": "fay"
+    },
+    {
+     "age": null,
+     "login": "root"
+    }
+   ],
+   "queryDoc": [
+    {
+     "code": "m3"
+    },
+    {
+     "code": "m4"
+    }
+   ]
+  },
+  "errors": ""
+ },
+ "wrong audience": {
+  "data": {
+   "queryRock": []
+  },
+  "errors": "couldn't rewrite query queryRock because JWT `aud` value doesn't match with the audience"
+ }
+}

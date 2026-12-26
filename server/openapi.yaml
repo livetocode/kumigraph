@@ -1,0 +1,234 @@
+openapi: 3.0.3
+info:
+  title: Kumigraph
+  description: |
+    A server that takes the schema and the requests of Dgraph in GraphQL, and keeps the data in PostgreSQL.
+
+    The types, the queries and the mutations depend on the GraphQL schema: they are not here. Ask for them with the
+    introspection of GraphQL, on /graphql and on /admin, or read `generatedSchema` of `getGQLSchema` on /admin.
+
+    Like Dgraph, most addresses answer 200 with a list `errors` when they refuse.
+  license: {name: Apache 2.0, url: "https://www.apache.org/licenses/LICENSE-2.0"}
+servers: [{url: /}]
+tags:
+  - {name: data}
+  - {name: administration, description: "Only from the machine itself and from the addresses of -whitelist, with the token when there is one."}
+  - {name: monitoring}
+paths:
+  /graphql:
+    get:
+      tags: [data]
+      operationId: queryByAddress
+      summary: A GraphQL request in the address
+      parameters:
+        - {name: query, in: query, schema: {type: string}, example: "{ __schema { queryType { name } } }"}
+        - {name: operationName, in: query, schema: {type: string}}
+        - {name: variables, in: query, description: JSON, schema: {type: string}}
+        - {name: extensions, in: query, description: "JSON, for a persisted query", schema: {type: string}}
+        - {$ref: "#/components/parameters/Explain"}
+      responses:
+        "200": {$ref: "#/components/responses/GraphQL"}
+    post:
+      tags: [data]
+      operationId: query
+      summary: A query or a mutation in GraphQL
+      description: |
+        The rules of `@auth` read a JWT from the header that `Dgraph.Authorization` names in the schema.
+        The body can be compressed (`Content-Encoding: gzip`), and the answer too.
+      parameters:
+        - {$ref: "#/components/parameters/Explain"}
+      requestBody: {$ref: "#/components/requestBodies/GraphQL"}
+      responses:
+        "200": {$ref: "#/components/responses/GraphQL"}
+  /admin:
+    post:
+      tags: [administration]
+      operationId: administer
+      summary: The administration in GraphQL
+      description: |
+        Queries `getGQLSchema`, `health`, `state` and `task`; mutations `updateGQLSchema` and `export`.
+
+        `export` starts an export on the server that receives it, and answers with a task. With `anonymizeRules`, the values
+        are anonymized with these rules, in the YAML of `-anonymize`. The option `anonymous` is something else: the access to S3.
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Request"}
+            examples:
+              export:
+                value:
+                  query: "mutation($rules: String) { export(input: {anonymizeRules: $rules}) { response { message } taskId } }"
+                  variables: {rules: "keep: {Book: [title]}\nreplace: {Person: [name]}\n"}
+              task: {value: {query: "{ task(input: {id: \"0x1\"}) { status lastUpdated } }"}}
+          application/graphql: {schema: {type: string}}
+      responses:
+        "200": {$ref: "#/components/responses/GraphQL"}
+  /admin/export:
+    get:
+      tags: [administration]
+      operationId: downloadExport
+      summary: The files of an export
+      description: A tar with the data and the schemas. The server must see the files; several servers need a shared directory.
+      security: [{adminToken: []}]
+      parameters:
+        - {name: task, in: query, required: true, description: The taskId of the mutation export., schema: {type: string}, example: "0x1"}
+      responses:
+        "200": {description: The files, content: {application/x-tar: {schema: {type: string, format: binary}}}}
+        "400": {$ref: "#/components/responses/Refused"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "404": {$ref: "#/components/responses/Refused"}
+        "409": {$ref: "#/components/responses/Refused"}
+        "500": {$ref: "#/components/responses/Refused"}
+  /admin/schema:
+    post:
+      tags: [administration]
+      operationId: updateSchema
+      summary: Replaces the GraphQL schema
+      description: The data of the fields that are not there any more is set aside, and found again when they come back.
+      security: [{adminToken: []}]
+      requestBody: {$ref: "#/components/requestBodies/Schema"}
+      responses:
+        "200": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/Refused"}
+  /admin/schema/validate:
+    post:
+      tags: [administration]
+      operationId: validateSchema
+      summary: Checks a GraphQL schema, without using it
+      description: Open to everybody, like in Dgraph.
+      requestBody: {$ref: "#/components/requestBodies/Schema"}
+      responses:
+        "200": {$ref: "#/components/responses/Refused"}
+        "400": {$ref: "#/components/responses/Refused"}
+  /alter:
+    post:
+      tags: [administration]
+      operationId: dropPredicate
+      summary: Deletes the data of a field for ever
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [drop_attr], properties: {drop_attr: {type: string, example: Book.title}}}
+      responses:
+        "200": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/Refused"}
+  /health:
+    get:
+      tags: [monitoring]
+      operationId: health
+      summary: Whether the server can answer requests
+      parameters:
+        - {name: live, in: query, allowEmptyValue: true, description: "Only whether the program runs, without PostgreSQL.", schema: {type: string}}
+      responses:
+        "200":
+          description: It can
+          content: {application/json: {schema: {type: array, items: {type: object}}}}
+        "503": {description: PostgreSQL does not answer, content: {text/plain: {schema: {type: string}}}}
+  /probe/graphql:
+    get:
+      tags: [monitoring]
+      operationId: probe
+      summary: The number of changes of the schema
+      responses:
+        "200":
+          description: The server runs
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}, schemaUpdateCounter: {type: integer}}}
+  /state:
+    get:
+      tags: [monitoring]
+      operationId: state
+      summary: The predicates and their sizes, like a cluster of Dgraph with one node
+      responses:
+        "200": {description: The state, content: {application/json: {schema: {type: object}}}}
+  /metrics:
+    get:
+      tags: [monitoring]
+      operationId: metrics
+      summary: The metrics for Prometheus
+      responses:
+        "200": {description: The metrics, content: {text/plain: {schema: {type: string}}}}
+  /dashboard:
+    get:
+      tags: [monitoring]
+      operationId: dashboard
+      summary: A page with the state of the server, from /metrics
+      responses:
+        "200": {description: The page, content: {text/html: {schema: {type: string}}}}
+  /openapi.json:
+    get:
+      tags: [monitoring]
+      operationId: openapi
+      summary: This document
+      responses:
+        "200": {description: The document, content: {application/json: {schema: {type: object}}}}
+components:
+  securitySchemes:
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Dgraph-AuthToken
+      description: The token of the administration, when the server has one.
+  parameters:
+    Explain:
+      name: X-Kumigraph-Explain
+      in: header
+      description: "For the ones that may administer: gives the SQL in the extensions of the answer (plan: how PostgreSQL runs it, analyze: also how long it takes)."
+      schema: {type: string, enum: [sql, plan, analyze]}
+  requestBodies:
+    GraphQL:
+      required: true
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Request"}}
+        application/graphql: {schema: {type: string}}
+    Schema:
+      required: true
+      content:
+        text/plain: {schema: {type: string}, example: "type Book { title: String! @id }"}
+  responses:
+    GraphQL:
+      description: The answer, with its errors
+      content: {application/json: {schema: {$ref: "#/components/schemas/Answer"}}}
+    Done:
+      description: It is done, or refused when there is a list of errors
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {type: object, required: [data], properties: {data: {type: object, properties: {code: {type: string}, message: {type: string}}}}}
+              - {$ref: "#/components/schemas/Errors"}
+    Refused:
+      description: A message and its code. Like Dgraph, a valid schema is said this way too.
+      content: {application/json: {schema: {$ref: "#/components/schemas/Errors"}}}
+  schemas:
+    Request:
+      type: object
+      properties:
+        query: {type: string}
+        operationName: {type: string}
+        variables: {type: object}
+        extensions: {type: object}
+    Answer:
+      type: object
+      properties:
+        data: {type: object, nullable: true}
+        errors: {type: array, items: {$ref: "#/components/schemas/Error"}}
+        extensions: {type: object}
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors: {type: array, items: {$ref: "#/components/schemas/Error"}}
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+        path: {type: array, items: {}}
+        locations: {type: array, items: {type: object, properties: {line: {type: integer}, column: {type: integer}}}}
+        extensions: {type: object}

@@ -1,0 +1,32 @@
+{{- if .Values.export.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "kumigraph.name" . }}-export
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.export.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: {{ include "kumigraph.labels" . | nindent 12 }}
+            app.kubernetes.io/component: export
+        spec:
+          restartPolicy: Never
+          {{- include "kumigraph.pod" . | nindent 10 }}
+          containers:
+            - name: export
+              {{- include "kumigraph.image" . | nindent 14 }}
+              args: [-export=/data]
+              env: {{ include "kumigraph.database" . | nindent 16 }}
+              resources: {{ toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: {{ include "kumigraph.exports" . }}
+{{- end }}

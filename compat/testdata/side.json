@@ -1,0 +1,2237 @@
+{
+ "add bob": {
+  "data": {
+   "addPerson": {
+    "numUids": 1
+   }
+  }
+ },
+ "add homes": {
+  "data": {
+   "addHome": {
+    "numUids": 8,
+    "home": [
+     {
+      "code": "h3",
+      "things": []
+     },
+     {
+      "code": "h1",
+      "things": [
+       {
+        "__typename": "Dog",
+        "name": "Rex",
+        "breed": "Labrador"
+       },
+       {
+        "__typename": "Cat",
+        "name": "Tom",
+        "lives": 9
+       },
+       {
+        "__typename": "Rock",
+        "weight": 5
+       }
+      ]
+     },
+     {
+      "code": "h2",
+      "things": [
+       {
+        "__typename": "Rock",
+        "weight": 1
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "add notes": {
+  "data": {
+   "addNote": {
+    "numUids": 5
+   }
+  }
+ },
+ "add people": {
+  "data": {
+   "addPerson": {
+    "numUids": 6
+   }
+  }
+ },
+ "add places": {
+  "data": {
+   "addPlace": {
+    "numUids": 4,
+    "place": [
+     {
+      "code": "mtl",
+      "title": "Montreal",
+      "titleFr": "Montréal",
+      "titleEn": "Montreal",
+      "at": {
+       "latitude": 45.5,
+       "longitude": -73.6
+      }
+     },
+     {
+      "code": "qc",
+      "title": "Québec",
+      "titleFr": "Québec",
+      "titleEn": null,
+      "at": {
+       "latitude": 46.8,
+       "longitude": -71.2
+      }
+     },
+     {
+      "code": "tor",
+      "title": "Toronto",
+      "titleFr": null,
+      "titleEn": "Toronto",
+      "at": {
+       "latitude": 43.7,
+       "longitude": -79.4
+      }
+     },
+     {
+      "code": "none",
+      "title": null,
+      "titleFr": null,
+      "titleEn": null,
+      "at": null
+     }
+    ]
+   }
+  }
+ },
+ "after several": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "ann",
+     "level": 1,
+     "friends": [
+      {
+       "login": "eve"
+      }
+     ],
+     "teams": [
+      {
+       "code": "red"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "bob"
+      }
+     ],
+     "notes": [
+      {
+       "code": "n3"
+      }
+     ]
+    },
+    {
+     "login": "bob",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": {
+      "code": "red"
+     },
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "cat",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "dan",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": {
+      "login": "eve"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "eve",
+     "level": null,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "dan"
+      }
+     ],
+     "notes": []
+    }
+   ],
+   "queryTeam": [
+    {
+     "code": "blue",
+     "people": [],
+     "leader": null
+    },
+    {
+     "code": "green",
+     "people": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "cat"
+      },
+      {
+       "login": "dan"
+      }
+     ],
+     "leader": null
+    },
+    {
+     "code": "red",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": {
+      "login": "bob"
+     }
+    }
+   ]
+  }
+ },
+ "after the delete": {
+  "data": {
+   "queryAnimal": [
+    {
+     "__typename": "Dog",
+     "name": "Bo"
+    },
+    {
+     "__typename": "Cat",
+     "name": "Kit"
+    },
+    {
+     "__typename": "Cat",
+     "name": "Tom"
+    },
+    {
+     "__typename": "Dog",
+     "name": "Zed"
+    }
+   ],
+   "queryHome": [
+    {
+     "things": [
+      {
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "after the inverse": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1",
+     "next": null,
+     "previous": null
+    },
+    {
+     "code": "n2",
+     "next": null,
+     "previous": {
+      "code": "n4"
+     }
+    },
+    {
+     "code": "n3",
+     "next": null,
+     "previous": null
+    },
+    {
+     "code": "n4",
+     "next": {
+      "code": "n2"
+     },
+     "previous": null
+    },
+    {
+     "code": "n5",
+     "next": null,
+     "previous": null
+    }
+   ]
+  }
+ },
+ "after the mentor": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "ann",
+     "level": 1,
+     "friends": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "cat"
+      }
+     ],
+     "teams": [
+      {
+       "code": "red"
+      },
+      {
+       "code": "blue"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "bob"
+      }
+     ],
+     "notes": [
+      {
+       "code": "n3"
+      },
+      {
+       "code": "n4"
+      }
+     ]
+    },
+    {
+     "login": "bob",
+     "level": 2,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": {
+      "code": "red"
+     },
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "cat",
+     "level": 3,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "dan",
+     "level": 4,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": {
+      "login": "eve"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "eve",
+     "level": null,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "dan"
+      }
+     ],
+     "notes": []
+    }
+   ],
+   "queryTeam": [
+    {
+     "code": "blue",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": null
+    },
+    {
+     "code": "red",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": {
+      "login": "bob"
+     }
+    }
+   ]
+  }
+ },
+ "after the upserts": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "ann",
+     "level": 7,
+     "friends": [
+      {
+       "login": "dan"
+      },
+      {
+       "login": "eve"
+      }
+     ],
+     "teams": [
+      {
+       "code": "red"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "bob"
+      }
+     ],
+     "notes": [
+      {
+       "code": "n3"
+      }
+     ]
+    },
+    {
+     "login": "bob",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": {
+      "code": "red"
+     },
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "cat",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "dan",
+     "level": 9,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": {
+      "login": "eve"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "eve",
+     "level": null,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "dan"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "login": "gus",
+     "level": 7,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    }
+   ],
+   "queryTeam": [
+    {
+     "code": "blue",
+     "people": [],
+     "leader": null
+    },
+    {
+     "code": "green",
+     "people": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "cat"
+      },
+      {
+       "login": "dan"
+      }
+     ],
+     "leader": null
+    },
+    {
+     "code": "red",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": {
+      "login": "bob"
+     }
+    }
+   ]
+  }
+ },
+ "aggregate": {
+  "data": {
+   "aggregateNote": {
+    "count": 5,
+    "rankMin": 1,
+    "rankMax": 3,
+    "rankSum": 7,
+    "rankAvg": 2.3333333333333335,
+    "codeMin": "n1",
+    "codeMax": "n5",
+    "atMin": "2025-12-31T23:59:59.123456Z",
+    "atMax": "2026-01-02T03:04:05Z",
+    "ratioSum": -2.49999999999e+10,
+    "bigMax": 9007199254740993
+   },
+   "none": {
+    "count": 0,
+    "rankSum": null,
+    "codeMin": null
+   }
+  }
+ },
+ "aliases and typename": {
+  "data": {
+   "q": [
+    {
+     "__typename": "Note",
+     "c": "n1",
+     "c2": "n1",
+     "n": {
+      "__typename": "Note",
+      "c": "n2"
+     }
+    }
+   ]
+  }
+ },
+ "and or side by side": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "b": [
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "another leader": {
+  "data": {
+   "updateTeam": {
+    "numUids": 1
+   }
+  }
+ },
+ "another mentor": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "dan",
+      "mentor": {
+       "login": "eve",
+       "students": [
+        {
+         "login": "dan"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "between": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    }
+   ],
+   "b": [
+    {
+     "code": "n3"
+    }
+   ],
+   "c": [
+    {
+     "code": "n1"
+    }
+   ]
+  }
+ },
+ "beyond the end": {
+  "data": {
+   "queryPerson": [],
+   "none": []
+  }
+ },
+ "boolean": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    }
+   ],
+   "b": [
+    {
+     "code": "n3"
+    }
+   ],
+   "c": [
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "cascade": {
+  "data": {
+   "a": [
+    {
+     "code": "n1",
+     "next": {
+      "code": "n2"
+     }
+    }
+   ],
+   "b": [
+    {
+     "code": "n2",
+     "previous": {
+      "code": "n1"
+     }
+    }
+   ]
+  }
+ },
+ "default search": {
+  "data": {
+   "a": [
+    {
+     "name": "Rex"
+    }
+   ],
+   "b": []
+  }
+ },
+ "delete everything: in null": {
+  "data": {
+   "deletePerson": {
+    "numUids": 0
+   }
+  }
+ },
+ "delete everything: no filter": {
+  "data": {
+   "deletePerson": {
+    "numUids": 5
+   }
+  }
+ },
+ "delete nothing: no match": {
+  "data": {
+   "deletePerson": {
+    "numUids": 0,
+    "msg": "No nodes were deleted"
+   }
+  }
+ },
+ "delete nothing: null": {
+  "data": {
+   "deletePerson": {
+    "numUids": 0,
+    "msg": "No nodes were deleted"
+   }
+  }
+ },
+ "delete through interface": {
+  "data": {
+   "deleteAnimal": {
+    "numUids": 1,
+    "msg": "Deleted"
+   }
+  }
+ },
+ "delete with a list": {
+  "data": {
+   "deletePerson": {
+    "numUids": 1,
+    "msg": "Deleted",
+    "person": [
+     {
+      "login": "gus"
+     }
+    ]
+   }
+  }
+ },
+ "empty filters": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "b": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "error, other words: date": {
+  "data": {
+   "addNote": null
+  },
+  "errors": [
+   {
+    "message": "mutation addNote failed because Dgraph execution failed because parsing time \"yesterday\" as \"2006-01-02T15:04:05\": cannot parse \"yesterday\" as \"2006\"",
+    "locations": [
+     {
+      "line": 1,
+      "column": 12
+     }
+    ],
+    "path": [
+     "addNote"
+    ]
+   }
+  ]
+ },
+ "error, other words: negative first": {
+  "errors": [
+   {
+    "message": "Dgraph query failed because Dgraph execution failed because : We do not yet support negative or infinite count with sorting: Note.code -2. Try flipping order and return first few elements instead.",
+    "path": [
+     "queryNote"
+    ]
+   }
+  ]
+ },
+ "error: duplicate": {
+  "data": {
+   "addNote": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation addNote because failed to rewrite mutation payload because id n1 already exists for field code inside type Note",
+    "path": [
+     "addNote"
+    ]
+   }
+  ]
+ },
+ "error: empty id": {
+  "data": {
+   "addPerson": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation addPerson because failed to rewrite mutation payload because encountered an empty value for @id field `Person.login`",
+    "path": [
+     "addPerson"
+    ]
+   }
+  ]
+ },
+ "error: enum": {
+  "errors": [
+   {
+    "message": "Expected type Kind, found Z. Did you mean the enum value A, B, or C?",
+    "locations": [
+     {
+      "line": 1,
+      "column": 33
+     }
+    ]
+   }
+  ]
+ },
+ "error: half of a mutation": {
+  "data": {
+   "addPerson": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation addPerson because failed to rewrite mutation payload because id ann already exists for field login inside type Person",
+    "path": [
+     "addPerson"
+    ]
+   }
+  ]
+ },
+ "error: int out of range": {
+  "errors": [
+   {
+    "message": "Out of range value '3000000000', for type `Int`",
+    "locations": [
+     {
+      "line": 1,
+      "column": 47
+     }
+    ]
+   }
+  ]
+ },
+ "error: remove from nobody": {
+  "data": {
+   "updateTeam": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation updateTeam because failed to rewrite mutation payload because id is not provided",
+    "path": [
+     "updateTeam"
+    ]
+   }
+  ]
+ },
+ "error: rename several": {
+  "data": {
+   "updatePerson": null
+  },
+  "errors": [
+   {
+    "message": "mutation updatePerson failed because only one node is allowed in the filter while updating fields with @id directive",
+    "path": [
+     "updatePerson"
+    ]
+   }
+  ]
+ },
+ "error: rename to another": {
+  "data": {
+   "updatePerson": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation updatePerson because failed to rewrite mutation payload because id bob already exists for field login inside type Person",
+    "path": [
+     "updatePerson"
+    ]
+   }
+  ]
+ },
+ "error: same person twice": {
+  "data": {
+   "updatePerson": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation updatePerson because failed to rewrite mutation payload because duplicate XID found: bob",
+    "path": [
+     "updatePerson"
+    ]
+   }
+  ]
+ },
+ "error: same twice": {
+  "data": {
+   "addNote": null
+  },
+  "errors": [
+   {
+    "message": "couldn't rewrite mutation addNote because failed to rewrite mutation payload because duplicate XID found: m1",
+    "path": [
+     "addNote"
+    ]
+   }
+  ]
+ },
+ "error: unknown field": {
+  "errors": [
+   {
+    "message": "Cannot query field \"nothing\" on type \"Note\".",
+    "locations": [
+     {
+      "line": 1,
+      "column": 15
+     }
+    ]
+   }
+  ]
+ },
+ "first past the end": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "far": []
+  }
+ },
+ "get both": {
+  "data": {
+   "getNote": {
+    "code": "n1"
+   },
+   "missing": null
+  }
+ },
+ "half was not kept or was": {
+  "data": {
+   "getPerson": null
+  }
+ },
+ "has union": {
+  "data": {
+   "queryHome": [
+    {
+     "code": "h1"
+    },
+    {
+     "code": "h2"
+    }
+   ],
+   "none": [
+    {
+     "code": "h2"
+    },
+    {
+     "code": "h3"
+    }
+   ]
+  }
+ },
+ "in and empty in": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "b": [
+    {
+     "code": "n1"
+    }
+   ]
+  }
+ },
+ "include and skip": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1",
+     "kind": "A"
+    }
+   ]
+  }
+ },
+ "language": {
+  "data": {
+   "queryPlace": [
+    {
+     "code": "mtl",
+     "titleFr": "Montréal",
+     "titleEn": "Montreal"
+    }
+   ],
+   "sorted": [
+    {
+     "code": "tor"
+    },
+    {
+     "code": "mtl"
+    }
+   ]
+  }
+ },
+ "last ones": {
+  "data": {
+   "queryNote": [
+    {
+     "__typename": "Note"
+    },
+    {
+     "__typename": "Note"
+    }
+   ],
+   "far": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "last people": {
+  "data": {
+   "queryPerson": [
+    {
+     "__typename": "Person"
+    },
+    {
+     "__typename": "Person"
+    }
+   ]
+  }
+ },
+ "leaders": {
+  "data": {
+   "queryTeam": [
+    {
+     "code": "blue",
+     "leader": null
+    },
+    {
+     "code": "red",
+     "leader": {
+      "login": "bob",
+      "leads": {
+       "code": "red"
+      }
+     }
+    }
+   ],
+   "ann": {
+    "leads": null
+   }
+  }
+ },
+ "lenient: empty in": {
+  "errors": [
+   {
+    "message": "Dgraph query failed because Dgraph execution failed because : eq expects atleast 1 argument.",
+    "path": [
+     "queryNote"
+    ]
+   }
+  ]
+ },
+ "lenient: not nothing": {
+  "errors": [
+   {
+    "message": "Dgraph query failed because Dgraph execution failed because Invalid filter statement",
+    "path": [
+     "queryNote"
+    ]
+   }
+  ]
+ },
+ "lenient: or nothing": {
+  "errors": [
+   {
+    "message": "Dgraph query failed because Dgraph execution failed because Invalid filter statement",
+    "path": [
+     "queryNote"
+    ]
+   }
+  ]
+ },
+ "list value": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n3"
+    }
+   ],
+   "b": [
+    {
+     "code": "n1"
+    }
+   ],
+   "c": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n3"
+    }
+   ]
+  }
+ },
+ "long word fulltext": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n3"
+    }
+   ],
+   "other": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "long word term": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n3"
+    }
+   ]
+  }
+ },
+ "near": {
+  "data": {
+   "queryPlace": [
+    {
+     "code": "mtl"
+    },
+    {
+     "code": "qc"
+    }
+   ]
+  }
+ },
+ "negative first by uid": {
+  "data": {
+   "queryNote": [
+    {
+     "__typename": "Note"
+    },
+    {
+     "__typename": "Note"
+    }
+   ]
+  }
+ },
+ "negative offset": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    }
+   ]
+  }
+ },
+ "ngram": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1"
+    }
+   ],
+   "two": [
+    {
+     "code": "n1"
+    }
+   ],
+   "none": []
+  }
+ },
+ "notes": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1",
+     "rank": 1,
+     "kind": "A",
+     "tags": [
+      "y",
+      "x"
+     ],
+     "text": "The quick brown fox jumps",
+     "at": "2026-01-02T03:04:05Z",
+     "big": 9007199254740993,
+     "ok": true,
+     "ratio": 0.1,
+     "next": {
+      "code": "n2"
+     },
+     "previous": null
+    },
+    {
+     "code": "n2",
+     "rank": null,
+     "kind": null,
+     "tags": [],
+     "text": null,
+     "at": null,
+     "big": null,
+     "ok": null,
+     "ratio": null,
+     "next": null,
+     "previous": {
+      "code": "n1"
+     }
+    },
+    {
+     "code": "n3",
+     "rank": 3,
+     "kind": "B",
+     "tags": [
+      "y"
+     ],
+     "text": "abcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrst",
+     "at": "2025-12-31T23:59:59.123456Z",
+     "big": -5,
+     "ok": false,
+     "ratio": -2.5e+10,
+     "next": null,
+     "previous": null
+    },
+    {
+     "code": "n4",
+     "rank": null,
+     "kind": null,
+     "tags": [],
+     "text": "",
+     "at": null,
+     "big": null,
+     "ok": null,
+     "ratio": null,
+     "next": null,
+     "previous": null
+    },
+    {
+     "code": "n5",
+     "rank": 3,
+     "kind": "B",
+     "tags": [],
+     "text": "Brown foxes, ran!",
+     "at": null,
+     "big": null,
+     "ok": null,
+     "ratio": null,
+     "next": null,
+     "previous": null
+    }
+   ]
+  }
+ },
+ "nothing is left": {
+  "data": {
+   "queryPerson": [],
+   "queryTeam": [
+    {
+     "code": "blue"
+    },
+    {
+     "code": "green"
+    },
+    {
+     "code": "red"
+    }
+   ]
+  }
+ },
+ "null filters": {
+  "data": {
+   "a": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "b": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ],
+   "c": [
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n4"
+    }
+   ],
+   "d": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ },
+ "people": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "ann",
+     "level": 1,
+     "friends": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "cat"
+      }
+     ],
+     "teams": [
+      {
+       "code": "red"
+      },
+      {
+       "code": "blue"
+      }
+     ],
+     "leads": {
+      "code": "red"
+     },
+     "mentor": null,
+     "students": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "dan"
+      }
+     ],
+     "notes": [
+      {
+       "code": "n3"
+      },
+      {
+       "code": "n4"
+      }
+     ]
+    },
+    {
+     "login": "bob",
+     "level": 2,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "cat",
+     "level": 3,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "dan",
+     "level": 4,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "eve",
+     "level": null,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    }
+   ],
+   "queryTeam": [
+    {
+     "code": "blue",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": null
+    },
+    {
+     "code": "red",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": {
+      "login": "ann"
+     }
+    }
+   ]
+  }
+ },
+ "remove a note": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "ann",
+      "notes": [
+       {
+        "code": "n3"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "remove another link": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "ann",
+      "notes": [
+       {
+        "code": "n3"
+       },
+       {
+        "code": "n4"
+       }
+      ],
+      "mentor": null
+     }
+    ]
+   }
+  }
+ },
+ "remove by value": {
+  "data": {
+   "updateNote": {
+    "note": [
+     {
+      "code": "n1",
+      "rank": null
+     }
+    ]
+   }
+  }
+ },
+ "remove one friend": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "cat",
+      "friends": []
+     }
+    ]
+   }
+  }
+ },
+ "remove one team": {
+  "data": {
+   "updateTeam": {
+    "team": [
+     {
+      "code": "blue",
+      "people": []
+     }
+    ]
+   }
+  }
+ },
+ "remove values": {
+  "data": {
+   "updateNote": {
+    "note": [
+     {
+      "code": "n1",
+      "tags": [
+       "y",
+       "z"
+      ],
+      "rank": 0,
+      "kind": null
+     }
+    ]
+   }
+  }
+ },
+ "rename": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "gus",
+      "level": 7
+     }
+    ]
+   }
+  }
+ },
+ "replace favourite": {
+  "data": {
+   "updateHome": {
+    "home": [
+     {
+      "code": "h3",
+      "favourite": {
+       "__typename": "Dog",
+       "name": "Zed"
+      }
+     }
+    ]
+   }
+  }
+ },
+ "set and remove": {
+  "data": {
+   "updateNote": {
+    "note": [
+     {
+      "code": "n1",
+      "rank": 8,
+      "text": null
+     }
+    ]
+   }
+  }
+ },
+ "set and remove links": {
+  "data": {
+   "updatePerson": {
+    "person": [
+     {
+      "login": "ann",
+      "friends": [
+       {
+        "login": "eve",
+        "friends": [
+         {
+          "login": "ann"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "set empty values": {
+  "data": {
+   "updateNote": {
+    "note": [
+     {
+      "code": "n1",
+      "text": "",
+      "tags": [
+       "y",
+       "x",
+       "z"
+      ],
+      "rank": 0,
+      "ok": false
+     }
+    ]
+   }
+  }
+ },
+ "set the mentor": {
+  "data": {
+   "updatePerson": {
+    "numUids": 1
+   }
+  }
+ },
+ "several at once": {
+  "data": {
+   "updatePerson": {
+    "numUids": 3
+   }
+  }
+ },
+ "shapes": {
+  "data": {
+   "getPerson": {
+    "vector": [
+     5E-01,
+     -1E+00,
+     2.25E+00
+    ],
+    "area": {
+     "coordinates": [
+      {
+       "points": [
+        {
+         "latitude": 1,
+         "longitude": 2
+        },
+        {
+         "latitude": 3,
+         "longitude": 4
+        },
+        {
+         "latitude": 5,
+         "longitude": 1
+        },
+        {
+         "latitude": 1,
+         "longitude": 2
+        }
+       ]
+      }
+     ]
+    },
+    "areas": {
+     "polygons": [
+      {
+       "coordinates": [
+        {
+         "points": [
+          {
+           "latitude": 1,
+           "longitude": 2
+          },
+          {
+           "latitude": 3,
+           "longitude": 4
+          },
+          {
+           "latitude": 5,
+           "longitude": 1
+          },
+          {
+           "latitude": 1,
+           "longitude": 2
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ "still there": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "ann",
+     "level": 7,
+     "friends": [
+      {
+       "login": "dan"
+      },
+      {
+       "login": "eve"
+      }
+     ],
+     "teams": [
+      {
+       "code": "red"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "bob"
+      }
+     ],
+     "notes": [
+      {
+       "code": "n3"
+      }
+     ]
+    },
+    {
+     "login": "bob",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": {
+      "code": "red"
+     },
+     "mentor": {
+      "login": "ann"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "cat",
+     "level": 9,
+     "friends": [],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "dan",
+     "level": 9,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [
+      {
+       "code": "green"
+      }
+     ],
+     "leads": null,
+     "mentor": {
+      "login": "eve"
+     },
+     "students": [],
+     "notes": []
+    },
+    {
+     "login": "eve",
+     "level": null,
+     "friends": [
+      {
+       "login": "ann"
+      }
+     ],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [
+      {
+       "login": "dan"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "login": "gus",
+     "level": 7,
+     "friends": [],
+     "teams": [],
+     "leads": null,
+     "mentor": null,
+     "students": [],
+     "notes": []
+    }
+   ],
+   "queryTeam": [
+    {
+     "code": "blue",
+     "people": [],
+     "leader": null
+    },
+    {
+     "code": "green",
+     "people": [
+      {
+       "login": "bob"
+      },
+      {
+       "login": "cat"
+      },
+      {
+       "login": "dan"
+      }
+     ],
+     "leader": null
+    },
+    {
+     "code": "red",
+     "people": [
+      {
+       "login": "ann"
+      }
+     ],
+     "leader": {
+      "login": "bob"
+     }
+    }
+   ]
+  }
+ },
+ "tags are added": {
+  "data": {
+   "queryNote": [
+    {
+     "tags": [
+      "y",
+      "x",
+      "z"
+     ]
+    }
+   ]
+  }
+ },
+ "two orders": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n3",
+     "rank": 3
+    },
+    {
+     "code": "n5",
+     "rank": 3
+    },
+    {
+     "code": "n1",
+     "rank": 1
+    }
+   ]
+  }
+ },
+ "union": {
+  "data": {
+   "queryHome": [
+    {
+     "code": "h1",
+     "favourite": {
+      "name": "Kit",
+      "lives": 7
+     },
+     "things": [
+      {
+       "__typename": "Dog",
+       "name": "Rex"
+      },
+      {
+       "__typename": "Cat",
+       "name": "Tom"
+      },
+      {
+       "__typename": "Rock",
+       "weight": 5
+      }
+     ]
+    },
+    {
+     "code": "h2",
+     "favourite": null,
+     "things": [
+      {
+       "__typename": "Rock",
+       "weight": 1
+      }
+     ]
+    },
+    {
+     "code": "h3",
+     "favourite": null,
+     "things": []
+    }
+   ]
+  }
+ },
+ "union by field": {
+  "data": {
+   "queryHome": [
+    {
+     "code": "h1",
+     "things": [
+      {
+       "__typename": "Dog",
+       "name": "Rex"
+      }
+     ]
+    },
+    {
+     "code": "h2",
+     "things": []
+    },
+    {
+     "code": "h3",
+     "things": []
+    }
+   ]
+  }
+ },
+ "union by type": {
+  "data": {
+   "queryHome": [
+    {
+     "code": "h1",
+     "things": [
+      {
+       "__typename": "Dog",
+       "name": "Rex"
+      },
+      {
+       "__typename": "Rock",
+       "weight": 5
+      }
+     ]
+    },
+    {
+     "code": "h2",
+     "things": [
+      {
+       "__typename": "Rock",
+       "weight": 1
+      }
+     ]
+    },
+    {
+     "code": "h3",
+     "things": []
+    }
+   ]
+  }
+ },
+ "update home things": {
+  "data": {
+   "updateHome": {
+    "home": [
+     {
+      "code": "h3",
+      "things": [
+       {
+        "name": "Bo"
+       }
+      ],
+      "favourite": {
+       "weight": 3
+      }
+     }
+    ]
+   }
+  }
+ },
+ "update inverse": {
+  "data": {
+   "updateNote": {
+    "numUids": 1,
+    "note": [
+     {
+      "code": "n4",
+      "next": {
+       "code": "n2",
+       "previous": {
+        "code": "n4"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "update nothing": {
+  "data": {
+   "updatePerson": {
+    "numUids": 0
+   }
+  }
+ },
+ "upsert": {
+  "data": {
+   "addPerson": {
+    "numUids": 1,
+    "person": [
+     {
+      "login": "ann",
+      "level": 7,
+      "friends": [
+       {
+        "login": "dan"
+       },
+       {
+        "login": "eve"
+       }
+      ]
+     },
+     {
+      "login": "fay",
+      "level": 7,
+      "friends": []
+     }
+    ]
+   }
+  }
+ },
+ "upsert twice": {
+  "data": {
+   "addPerson": {
+    "person": [
+     {
+      "login": "ann",
+      "level": 7,
+      "friends": [
+       {
+        "login": "dan"
+       },
+       {
+        "login": "eve"
+       }
+      ]
+     },
+     {
+      "login": "fay",
+      "level": 7,
+      "friends": []
+     }
+    ]
+   }
+  }
+ },
+ "what is left": {
+  "data": {
+   "queryPerson": [
+    {
+     "login": "bob"
+    },
+    {
+     "login": "ann"
+    },
+    {
+     "login": "cat"
+    },
+    {
+     "login": "dan"
+    },
+    {
+     "login": "eve"
+    }
+   ]
+  }
+ },
+ "within": {
+  "data": {
+   "queryPlace": [
+    {
+     "code": "mtl"
+    },
+    {
+     "code": "tor"
+    }
+   ]
+  }
+ },
+ "zero first": {
+  "data": {
+   "queryNote": [
+    {
+     "code": "n1"
+    },
+    {
+     "code": "n2"
+    },
+    {
+     "code": "n3"
+    },
+    {
+     "code": "n4"
+    },
+    {
+     "code": "n5"
+    }
+   ]
+  }
+ }
+}

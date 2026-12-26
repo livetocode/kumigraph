@@ -1,0 +1,9 @@
+{{- $name := include "kumigraph.name" . }}
+GraphQL: http://{{ $name }}.{{ .Release.Namespace }}:{{ .Values.service.port }}/graphql
+{{- if .Values.relay.enabled }}
+Relay:   http://{{ $name }}-relay.{{ .Release.Namespace }}:8080 instead of Dgraph, state on /relay/status
+Kumigraph must have the data of Dgraph first: see docs/RELAY.md.
+{{- end }}
+{{- if not .Values.whitelist }}
+/admin, /alter{{ if .Values.relay.enabled }} and /relay/...{{ end }} only answer from inside of the pods: give whitelist to open them.
+{{- end }}

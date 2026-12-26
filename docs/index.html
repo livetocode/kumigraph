@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumigraph: the GraphQL API of Dgraph, on PostgreSQL</title>
+<meta name="description" content="A drop-in replacement for the GraphQL API of Dgraph, backed by PostgreSQL. Same schema, same queries, same administration.">
+<meta property="og:title" content="Kumigraph">
+<meta property="og:description" content="The GraphQL API of Dgraph, on PostgreSQL.">
+<meta property="og:image" content="images/social.png">
+<link rel="icon" href="images/favicon.svg">
+<style>
+:root { color-scheme: light dark; --bg: #fff; --tint: #f4f5f9; --line: #d9deea; --ink: #1d2b4a; --soft: #56627d; --accent: #c8431c; --deep: #1d2b4a; --a: #e4572e; --b: #4a68b0; --code: #f4f5f9 }
+@media (prefers-color-scheme: dark) { :root { --bg: #11151f; --tint: #171c29; --line: #2c3549; --ink: #e9ecf4; --soft: #a3aec5; --accent: #ff8a62; --deep: #0c1019; --a: #e8653b; --b: #6f8bd0; --code: #171c29 } }
+* { box-sizing: border-box } html { scroll-behavior: smooth }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif }
+.in { max-width: 1080px; margin: auto; padding: 0 28px }
+a { color: var(--accent); text-underline-offset: .18em } a:focus-visible { outline: 2px solid var(--a); outline-offset: 3px }
+.hero { position: relative; background: var(--deep); color: #e9ecf4; overflow: hidden }
+.hero .weave { position: absolute; inset: 0; width: 100%; height: 100% }
+.hero .in { position: relative; padding-top: 30px; padding-bottom: 84px }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 30px } .top svg { height: 50px; display: block }
+.top nav { display: flex; flex-wrap: wrap; gap: 6px 24px } .top a, .hero .plain { color: #e9ecf4; text-decoration: none } .top nav a:hover, .hero .plain:hover { text-decoration: underline }
+h1 { font-size: clamp(38px, 7.4vw, 84px); line-height: 1.04; letter-spacing: -.04em; font-weight: 700; margin: 92px 0 26px } h1 span { display: block }
+.lead { font-size: 21px; max-width: 34em; margin: 0 0 34px; color: #cfd6e6; text-wrap: pretty }
+.go { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center }
+.button { background: #ff7a4d; color: #1a1410; font-weight: 650; text-decoration: none; padding: 12px 22px; border-radius: 4px } .button:hover { background: #ff9570 }
+section { padding: 76px 0 0 } h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.12; letter-spacing: -.028em; margin: 0 0 14px; max-width: 22ch; text-wrap: balance }
+p { max-width: 40em; margin: 0 0 16px; text-wrap: pretty } .soft { color: var(--soft) } .small { font-size: 14.5px }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; margin: 0; overflow-x: auto; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2 } pre b { color: var(--accent); font-weight: 600 }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.pair { display: grid; grid-template-columns: 1fr 1.18fr; gap: 22px; margin-top: 30px } .pair > * { min-width: 0 } .pair h3 { font-size: 15px; margin: 0 0 8px; color: var(--soft); font-weight: 600 }
+.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px 54px; margin: 34px 0 0 } .facts dt { font-weight: 650; font-size: 19px; letter-spacing: -.01em } .facts dd { margin: 4px 0 0; color: var(--soft) }
+.plot { margin-top: 30px; border: 1px solid var(--line); border-radius: 6px; padding: 20px 22px 14px; position: relative } .plot svg { width: 100%; height: auto; display: block; overflow: visible } .plot text { fill: var(--ink); font: 14px system-ui, sans-serif } .plot .t { fill: var(--soft); font-size: 12.5px }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 12px; font-size: 15px } .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 4px; padding: 6px 10px; font-size: 13.5px; white-space: nowrap; transform: translate(-50%, -118%) }
+ol { list-style: none; padding: 0; margin: 34px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); counter-reset: n } ol li { counter-increment: n; border-top: 5px solid var(--b); padding: 16px 22px 0 0; color: var(--soft) } ol li:nth-child(n+3) { border-color: var(--a) } ol b { display: block; color: var(--ink); font-size: 18px } ol b::before { content: counter(n) ". " }
+.shot { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 28px; display: block }
+.docs { columns: 2; column-gap: 54px; padding: 0; margin: 26px 0 0; list-style: none } .docs li { break-inside: avoid; padding: 9px 0; border-bottom: 1px solid var(--line) } .docs span { color: var(--soft); display: block; font-size: 15px }
+footer { margin-top: 90px; border-top: 1px solid var(--line); padding: 34px 0 54px; color: var(--soft); font-size: 15px }
+@media (max-width: 780px) { .pair, .facts { grid-template-columns: 1fr } ol { grid-template-columns: 1fr; gap: 22px } .docs { columns: 1 } h1 { margin-top: 60px } section { padding-top: 58px } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <svg class="weave" aria-hidden="true"><defs><pattern id="hemp" width="60" height="103.9" patternUnits="userSpaceOnUse"><path d="M0 0L60 0L30 52ZM30 17.3L0 0M30 17.3L60 0M30 17.3L30 52M0 0L30 52L-30 52ZM0 34.6L0 0M0 34.6L30 52M0 34.6L-30 52M60 0L90 52L30 52ZM60 34.6L60 0M60 34.6L90 52M60 34.6L30 52M30 52L0 103.9L60 103.9ZM30 86.6L30 52M30 86.6L0 103.9M30 86.6L60 103.9M-30 52L30 52L0 103.9ZM0 69.3L-30 52M0 69.3L30 52M0 69.3L0 103.9M30 52L90 52L60 103.9ZM60 69.3L30 52M60 69.3L90 52M60 69.3L60 103.9" fill="none" stroke="#e9ecf4" stroke-opacity=".13"/></pattern><linearGradient id="fade"><stop offset=".1" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="m"><rect width="100%" height="100%" fill="url(#fade)"/></mask></defs><rect width="100%" height="100%" fill="url(#hemp)" mask="url(#m)"/></svg>
+  <div class="in">
+    <div class="top"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 605.5 128" role="img" aria-label="Kumigraph"><g transform="translate(8 0)"><path fill="#e9ecf4" d="M31.5 64.9V106h17V55.2ZM31.5 14v20.9l17-9.7V14Z"/><path fill="#ff7a4d" d="M31.1 60 111.1 14H77L-3 60 27 77.3V60ZM53 92.2 77 106h34.1L53 72.6Z"/></g><g transform="translate(145 -2) scale(1)"><path fill="none" stroke="#e9ecf4" stroke-width="11" d="M5.5 22V100M56.3 48V78a16.5 16.5 0 0 0 33 0V48M89.3 48V100M109.8 48V100M109.8 100V68a14.5 14.5 0 0 1 29 0V100M138.8 100V68a14.5 14.5 0 0 1 29 0V100M188.3 48V100M206.8 74a20.5 20.5 0 1 0 41 0a20.5 20.5 0 1 0 -41 0ZM247.8 48V103a18.5 16.5 0 0 1 -18.5 16.5q-9.500 0-15.500-5M268.3 48V100M268.3 68.5a15 15 0 0 1 15 -15h6M300 74a20.5 20.5 0 1 0 41 0a20.5 20.5 0 1 0 -41 0ZM341 48V100M361.5 48V124M361.5 74a20.5 20.5 0 1 0 41 0a20.5 20.5 0 1 0 -41 0ZM421 22V100M421 100V70a16.5 16.5 0 0 1 33 0V100"/><path fill="#e9ecf4" d="M10.5 77L30 48H44.5L27 73L46.5 100H32L18.5 82.4L10.5 91Z"/><path fill="#ff7a4d" d="M182.8 22h11v11h-11Z"/></g></svg>
+      <nav><a href="#fast">Performance</a><a href="#move">Migration</a><a href="#docs">Documentation</a><a data-repo href="../README.md">Source</a></nav></div>
+    <h1><span>Keep your Dgraph API.</span> <span>Run on PostgreSQL.</span></h1>
+    <p class="lead">Kumigraph takes the GraphQL schema that you have, and serves the same queries, mutations and administration. Your clients do not change. Your data moves to plain PostgreSQL tables.</p>
+    <div class="go"><a class="button" href="QUICKSTART.md">Try it in five minutes</a><a class="plain" href="MIGRATION.md">Coming from Dgraph?</a></div>
+  </div>
+</header>
+<main class="in">
+<section>
+  <h2>You write types. It writes the API, and the SQL.</h2>
+  <p>Filters, sorting, pages, nested mutations, aggregates and access rules come from the schema. A query is one SQL statement, whatever its depth, so there is no N+1 to hunt for.</p>
+  <div class="pair">
+    <div><h3>What you send</h3><pre>{
+  queryPublisher(first: 10, <b>order</b>: { asc: name }) {
+    name
+    books(<b>filter</b>: { title: { eq: "Kindred" } }) {
+      title
+      authors { name }
+    }
+  }
+}</pre></div>
+    <div><h3>What PostgreSQL runs, shortened</h3><pre><b>SELECT</b> json_build_array(p.name,
+  (<b>SELECT</b> json_agg(…) <b>FROM</b> "Book" b
+    <b>WHERE</b> b.publisher = p.uid <b>AND</b> b.title = $1 …
+      (<b>SELECT</b> json_agg(…) <b>FROM</b> "Author" a, …)))
+<b>FROM</b> (<b>SELECT</b> … <b>FROM</b> "Publisher"
+      <b>ORDER BY</b> name <b>LIMIT</b> $2) p</pre></div>
+  </div>
+</section>
+<section id="fast">
+  <h2>Faster, on the same machine</h2>
+  <p>Requests answered per second, by 16 clients, on a bookshop of 737,000 nodes. Each database had 2 CPUs and 4 GB, alone. The scale is logarithmic: each line is ten times the one before.</p>
+  <div class="plot" id="plot"></div>
+  <p class="small soft" style="margin-top:14px">You can run it again: the data and the script are in the repository. <a href="PERFORMANCE.md">Method, every number, and what it does not say</a>.</p>
+</section>
+<section>
+  <h2>What changes for the people who run it</h2>
+  <dl class="facts">
+    <div><dt>One database you already know</dt><dd>Backups, replicas, failover and access are the ones of PostgreSQL. Kumigraph itself keeps nothing.</dd></div>
+    <div><dt>Data that you can read</dt><dd>One table for each type, one column for each field. Reports can use SQL.</dd></div>
+    <div><dt>Links that stay true</dt><dd>Both sides of a relation are one row. They cannot disagree.</dd></div>
+    <div><dt>Writes that are on disk</dt><dd>A mutation is durable before it is answered, and conflicts are tried again for you.</dd></div>
+    <div><dt>Limits that protect everyone</dt><dd>A query that is too large is refused. The others go on.</dd></div>
+    <div><dt>Copies for development</dt><dd>An export can replace names and leave out fields, by rules that refuse what you forgot.</dd></div>
+  </dl>
+  <img class="shot" src="images/dashboard.png" alt="The dashboard: requests per second, times, PostgreSQL connections, queries, mutations and data" loading="lazy">
+  <p class="small soft" style="margin-top:12px">Every server has this page at <code>/dashboard</code>. Prometheus metrics and Grafana dashboards are included.</p>
+</section>
+<section id="move">
+  <h2>Move without a leap of faith</h2>
+  <p>A relay runs both databases side by side and compares them on your real traffic. Switch when they agree. Switch back if you need to: Dgraph kept every write.</p>
+  <ol>
+    <li><b>Copy</b>Import an export of Dgraph. Identifiers and passwords are kept.</li>
+    <li><b>Compare</b>Dgraph answers. Kumigraph gets the same writes, and each difference is reported.</li>
+    <li><b>Switch</b>One command. Kumigraph answers, Dgraph follows.</li>
+    <li><b>Finish</b>Take the relay away, then Dgraph.</li>
+  </ol>
+</section>
+<section>
+  <h2>What it does not do</h2>
+  <p>It speaks GraphQL only. DQL, <code>@custom</code>, <code>@lambda</code>, subscriptions, federation, vector search, and the tenants of Dgraph are not supported, and it does not shard data across machines. A schema that needs one of them is refused, with its name: nothing is silently ignored.</p>
+  <p>It is a young project. It passes the end-to-end GraphQL tests of Dgraph that are in its scope, and <a href="COMPATIBILITY.md">says how it is tested</a>.</p>
+</section>
+<section id="docs">
+  <h2>Documentation</h2>
+  <ul class="docs">
+    <li><a href="QUICKSTART.md">Quick start</a><span>From nothing to a first query, with Docker</span></li>
+    <li><a href="GRAPHQL.md">GraphQL reference</a><span>The whole API, with every difference from Dgraph</span></li>
+    <li><a href="MIGRATION.md">Migrating from Dgraph</a><span>Step by step, with a way back</span></li>
+    <li><a href="OPERATIONS.md">Day 2 operations</a><span>Install, secure, watch, back up, upgrade</span></li>
+    <li><a href="ARCHITECTURE.md">Architecture</a><span>How it is made, and why</span></li>
+    <li><a href="PERFORMANCE.md">Performance</a><span>Method and results</span></li>
+    <li><a href="COMPATIBILITY.md">Compatibility</a><span>How it is tested against Dgraph</span></li>
+    <li><a href="ROADMAP.md">Roadmap</a><span>What may come next</span></li>
+  </ul>
+</section>
+</main>
+<footer><div class="in">
+  <p><i>Kumi</i> (組) is Japanese for putting together, as in <i>kumihimo</i>, braided cord. The two strands of the K are GraphQL and PostgreSQL.</p>
+  <p>Built on the GraphQL layer of <a href="https://github.com/dgraph-io/dgraph">Dgraph</a>, with thanks to its authors. Written by Claude Opus 5.6, reviewed by Gemini Neon, under human direction. Apache License 2.0. Not affiliated with Dgraph, whose name belongs to its owner.</p>
+</div></footer>
+<script>
+// on GitHub Pages, the documents are read in the repository
+if (location.hostname.endsWith(".github.io")) {
+  const repo = "https://github.com/" + location.hostname.split(".")[0] + "/" + location.pathname.split("/")[1];
+  for (const a of document.querySelectorAll('a[href$=".md"]')) a.href = a.hasAttribute("data-repo") ? repo : repo + "/blob/main/docs/" + a.getAttribute("href");
+}
+const rows = [["One node by its @id", 6621.0, 35654.0], ["A node and its relation", 4737.0, 21968.0], ["Four levels: customer to books", 79.9, 16245.0], ["Six levels, a page at each one", 29.3, 800.0], ["Two filters, a sort, a page of 50", 151.0, 3758.0], ["Words in a title", 74.5, 14961.0], ["Words in long texts", 293.0, 752.0], ["Count the nodes of a filter", 299.0, 951.0], ["Upsert an order with 3 lines", 927.0, 3470.0]]; // what, requests per second of Dgraph and of Kumigraph
+(() => {
+  const plot = document.getElementById("plot"), narrow = plot.clientWidth < 620, W = narrow ? 420 : 980, left = narrow ? 0 : 330, right = 62, step = narrow ? 58 : 38, top = 26, H = top + rows.length * step + 8, ns = "http://www.w3.org/2000/svg";
+  const x = v => left + 10 + (W - left - right - 10) * (Math.log10(v) - 1) / (Math.log10(50000) - 1);
+  const el = (n, a, text) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); if (text) e.textContent = text; return e };
+  const say = v => v >= 100 ? Math.round(v).toLocaleString("en") : v.toFixed(0);
+  plot.innerHTML = '<div class="legend"><span><i style="background:var(--b)"></i>Dgraph v25.5.1</span><span><i style="background:var(--a)"></i>Kumigraph, PostgreSQL 18</span></div>';
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": rows.map(r => `${r[0]}: Dgraph ${say(r[1])}, Kumigraph ${say(r[2])} requests per second`).join("; ") });
+  for (const v of [10, 100, 1000, 10000]) svg.append(el("line", { x1: x(v), x2: x(v), y1: top, y2: H, stroke: "var(--line)" }), el("text", { x: x(v), y: 12, "text-anchor": "middle", class: "t" }, v.toLocaleString("en")));
+  const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true;
+  rows.forEach(([name, a, b], i) => {
+    const y = top + i * step + (narrow ? 40 : step / 2), g = el("g", {});
+    g.append(el("text", narrow ? { x: 0, y: y - 17 } : { x: 0, y: y + 5 }, name), el("line", { x1: x(a), x2: x(b), y1: y, y2: y, stroke: "var(--line)", "stroke-width": 4 }),
+      el("circle", { cx: x(a), cy: y, r: 6.5, fill: "var(--b)" }), el("circle", { cx: x(b), cy: y, r: 6.5, fill: "var(--a)" }), el("text", { x: x(b) + 15, y: y + 5, "font-weight": 650 }, (b / a >= 10 ? Math.round(b / a) : (b / a).toFixed(1)) + "×"), el("rect", { x: 0, y: y - step / 2, width: W, height: step, fill: "transparent" }));
+    g.onpointerenter = () => { tip.textContent = `Dgraph ${say(a)}, Kumigraph ${say(b)} per second`; tip.hidden = false; const k = svg.clientWidth / W; tip.style.left = Math.min(plot.clientWidth - 150, Math.max(150, 22 + (x(a) + x(b)) / 2 * k)) + "px"; tip.style.top = svg.offsetTop + (y - 6) * k + "px" };
+    g.onpointerleave = () => { tip.hidden = true };
+    svg.append(g);
+  });
+  plot.append(svg, tip);
+})();
+</script>
+</body>
+</html>

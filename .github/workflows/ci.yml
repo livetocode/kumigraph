@@ -1,0 +1,43 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_call: # by release.yml
+permissions: {contents: read}
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    name: Format, linter, tests, coverage, vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: ./check.sh full # it starts its own PostgreSQL
+  image:
+    name: Image, quick start and chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Write, then read
+        run: |
+          ask() { curl -sSf --retry 10 --retry-delay 2 --retry-all-errors localhost:8080/graphql -H 'Content-Type: application/graphql' -d "$1"; echo; }
+          ask 'mutation { addBook(input: [{ isbn: "1", title: "Kindred", authors: [{ handle: "butler", name: "Octavia E. Butler" }] }]) { numUids } }'
+          ask '{ queryAuthor { name books { title } } }' | tee answer.json
+          grep -q '"books":\[{"title":"Kindred"}\]' answer.json
+      - if: failure()
+        run: docker compose logs
+      - run: helm lint deploy/helm/kumigraph --set database.existingSecret=pg-app
+      - name: Render the chart with everything on
+        run: |
+          helm template kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-app,relay.enabled=true,relay.dgraph=http://dgraph:8080 \
+            --set export.enabled=true,export.admin=true,export.existingClaim=exports,serviceMonitor.enabled=true,dashboards.enabled=true >/dev/null

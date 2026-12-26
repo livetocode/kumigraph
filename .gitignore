@@ -1,0 +1,10 @@
+.DS_Store
+*.test
+*.out
+.env
+.bin/
+*.db
+/export/
+/bench/data/
+/bench/results/
+__pycache__/

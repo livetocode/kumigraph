@@ -1,0 +1,74 @@
+image:
+  repository: kumigraph
+  tag: ""  # appVersion by default
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# PostgreSQL is not in this chart. With CloudNativePG, the secret is <cluster>-app and the key is uri.
+database:
+  existingSecret: ""  # required
+  key: uri
+
+# The token that /admin, /alter and /relay/... want in the header X-Dgraph-AuthToken, from the addresses of whitelist.
+adminToken:
+  existingSecret: ""
+  key: token
+# Addresses and networks that may administer, separated by commas, for example the one of the pods. Like Dgraph, nobody
+# else can, except from inside of the pod.
+whitelist: ""
+
+# GraphQL schema of a new database. The database keeps it: later, send another one to /admin/schema.
+schema: ""
+
+replicas: 2
+# all: every index of @search, like Dgraph. useful: only the ones that are worth it.
+indexes: all
+# Other options, see kumigraph -help. For example: ["-timeout", "30s", "-max-answer", "64"]
+extraArgs: []
+
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {memory: 1Gi}
+service:
+  type: ClusterIP
+  port: 8080
+
+# A copy of the database in the format of dgraph export, on a schedule. The files stay on the volume: something else has
+# to remove the old ones. The physical backups are the job of PostgreSQL (CloudNativePG does them well).
+export:
+  enabled: false
+  schedule: "0 3 * * *"
+  existingClaim: ""  # required for enabled and for admin
+  # Gives the volume to the servers too, for the mutation export of /admin. They all mount it: with several of them, or to
+  # share it with the schedule, it has to be ReadWriteMany. Without it, the mutation answers that it has nowhere to write.
+  admin: false
+
+# Writes to Dgraph and to Kumigraph, compares them, and switches from one to the other: see docs/RELAY.md. The application
+# talks to the service <release>-relay. There is always one relay only: it orders the writes.
+relay:
+  enabled: false
+  dgraph: ""  # address of the Dgraph to replace, required: http://dgraph-alpha:8080
+  active: dgraph  # at the first start only; later POST /relay/switch?to=kumigraph
+  compare: true
+  extraArgs: []
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+# Needs the Prometheus operator.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+# Config maps that the sidecar of Grafana loads.
+dashboards:
+  enabled: false
+  labels: {grafana_dashboard: "1"}
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

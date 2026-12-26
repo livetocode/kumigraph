@@ -1,0 +1,207 @@
+// Command kumigraph serves a Dgraph GraphQL schema on PostgreSQL.
+package main
+
+import (
+	"compress/gzip"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/livetocode/kumigraph/anonymize"
+	"github.com/livetocode/kumigraph/internal/x"
+	"github.com/livetocode/kumigraph/postgres"
+	"github.com/livetocode/kumigraph/server"
+)
+
+func main() {
+	schemaFile := flag.String("schema", "", "GraphQL schema of a new database. The database keeps it: later, send another one to /admin/schema")
+	db := flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL URL")
+	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
+	ddl := flag.Bool("ddl", false, "print the DDL and stop")
+	load := flag.String("import", "", "create the tables in an empty database, fill them from an RDF export of Dgraph (.rdf.gz), and stop")
+	export := flag.String("export", "", "write the database in a new directory of this one, in the format of dgraph export, and stop; a running server goes on. The mutation export of /admin does the same")
+	rulesFile := flag.String("anonymize", "", "with -export: leave out or change the values as this file of rules says (YAML); without it: only check the rules against -schema, and stop")
+	exportDir := flag.String("export-dir", "export", "where the mutation export of /admin writes, when it gives no destination")
+	follow := flag.Bool("follow-fields", false, "keep the data of a field that moves between a type and its interface, or whose interface has another name; Dgraph leaves it behind, so only once Dgraph is not used any more")
+	trigram := flag.Bool("trigram", true, "index the regexp filters (needs the extension pg_trgm)")
+	indexes := flag.String("indexes", "all", "all: every index of @search, like Dgraph; useful: only the ones that are worth it for the data, which makes the writes faster. The answers are the same")
+	tune := flag.Bool("tune", false, "make the indexes as -indexes says, and stop; a running server goes on")
+	token := flag.String("admin-token", os.Getenv("KUMIGRAPH_ADMIN_TOKEN"), "token that /admin and /alter want in the header X-Dgraph-AuthToken")
+	whitelist := flag.String("whitelist", "", "addresses and networks that may use /admin and /alter, separated by commas; this machine always may")
+	recut := flag.Bool("recut", false, "cut again the words of the searches by term and fulltext, after a new version of Kumigraph changed them, and stop")
+	timeout := flag.Duration("timeout", time.Minute, "how long a request may last, 0 for no limit")
+	slow := flag.Duration("slow", time.Second, "write the requests that take longer in the log, with their SQL and without their variables, 0 for none")
+	maxBody := flag.Int64("max-body", 64, "size of the largest request, in MB, 0 for no limit")
+	flag.BoolVar(&x.Config.GraphQLDebug, "graphql-debug", false, "send the errors that would tell somebody about nodes that the rules of @auth hide, like --graphql debug=true of Dgraph; not for production")
+	flag.BoolVar(&x.Config.RequireAudience, "require-audience", false, "refuse the tokens that do not say for whom they are (aud), when Dgraph.Authorization gives an Audience; Dgraph accepts them")
+	memory := containerMemory()
+	maxAnswer := flag.Int64("max-answer", max(16, min(128, memory>>20/16)), "size of the largest answer, in MB, 0 for no limit; all the answers of a moment together may take twice that. By default a 16th of the memory of the container, 128 at most")
+	maxNodes := flag.Float64("max-nodes", 1e6, "refuse a query that would give more nodes below one object, as estimated from the sizes of the tables, 0 for no limit")
+	flag.Parse()
+	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
+		// Little memory stays in use between two requests, so the default collects all the time: a quarter of the CPU
+		// of this program. Near the limit, it collects as often as needed.
+		debug.SetGCPercent(400)
+		debug.SetMemoryLimit(min(1<<30, memory/3)) // PostgreSQL may be in the same container
+	}
+
+	if *indexes != "all" && *indexes != "useful" {
+		log.Fatalf("-indexes is all or useful, not %s", *indexes)
+	}
+	allowed, err := server.ParseAllowed(*whitelist)
+	check(err)
+	var input []byte
+	if *schemaFile != "" {
+		input, err = os.ReadFile(*schemaFile)
+		check(err)
+	}
+	s, err := server.New(string(input))
+	check(err)
+	s.Store.Trigram, s.Store.Tuned = *trigram, *indexes == "useful"
+	if *ddl {
+		tables, indexes := s.Store.DDL()
+		for _, i := range indexes {
+			tables = append(tables, i.SQL)
+		}
+		fmt.Println(strings.Join(tables, ";\n") + ";")
+		return
+	}
+	var rules *anonymize.Rules
+	if *rulesFile != "" {
+		text, err := os.ReadFile(*rulesFile)
+		check(err)
+		rules, err = anonymize.Read(text)
+		check(err)
+		if *export == "" {
+			if len(input) == 0 {
+				log.Fatal("-anonymize needs -export, or -schema to check the rules")
+			}
+			_, err = rules.Plan(s.Store.Model)
+			check(err)
+			log.Print("the rules cover the schema")
+			return
+		}
+	}
+	ctx := context.Background()
+	s.Store.Pool, err = postgres.Open(ctx, *db)
+	check(err)
+	check(s.Store.Pool.Ping(ctx))
+	if *load != "" {
+		importRDF(ctx, s, string(input), *load)
+		return
+	}
+	if *export != "" {
+		start := time.Now()
+		name, r, err := s.Export(ctx, *export, "rdf", rules)
+		check(err)
+		log.Print(server.Describe(name, r, start))
+		return
+	}
+	if *recut || *tune {
+		check(s.Refresh(ctx))
+	}
+	if *recut {
+		n, err := s.Store.Recut(ctx)
+		log.Printf("%d rows changed", n)
+		check(err)
+		return
+	}
+	if *tune {
+		t, err := s.Store.Tune(ctx)
+		log.Printf("%d indexes to create, %d to drop", len(t.Create), len(t.Drop))
+		check(err)
+		return
+	}
+	s.Timeout, s.MaxBody, s.Slow, s.Follow = *timeout, *maxBody<<20, *slow, *follow
+	s.Store.Limits = postgres.Limits{Answer: *maxAnswer << 20, Answers: 2 * *maxAnswer << 20, Nodes: *maxNodes}
+	check(s.Start(ctx))
+	check(s.Store.ReadSizes(ctx))
+	admin, err := server.NewAdmin(s)
+	check(err)
+	admin.Token, admin.Allowed, admin.ExportDir = *token, allowed, *exportDir
+	// a client that sends nothing, or does not read its answer, must not hold a connection for ever
+	h := &http.Server{Addr: *addr, Handler: admin.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 5 * time.Minute}
+	if *timeout > 0 {
+		h.WriteTimeout = *timeout + 2*time.Minute
+	}
+	signals, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go s.Watch(signals)
+	stopped := make(chan struct{})
+	go func() {
+		<-signals.Done()
+		log.Print("stopping, once the requests in progress are answered")
+		end, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		_ = h.Shutdown(end)
+		close(stopped)
+	}()
+	log.Printf("listening on http://%s/graphql", *addr)
+	if err := h.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		check(err)
+	}
+	<-stopped
+	s.Close()
+	s.Store.Pool.Close()
+}
+
+// containerMemory is the limit of the memory of the container (cgroup v2), or a lot without one.
+func containerMemory() int64 {
+	b, _ := os.ReadFile("/sys/fs/cgroup/memory.max")
+	if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n > 0 {
+		return n
+	}
+	return 64 << 30
+}
+
+func importRDF(ctx context.Context, s *server.Server, input, name string) {
+	if input == "" {
+		log.Fatal("an import needs -schema")
+	}
+	file, err := os.Open(name)
+	check(err)
+	defer file.Close()
+	in, err := gzip.NewReader(file)
+	check(err)
+	start := time.Now()
+	step := func(what string) { log.Printf("%6.1f s  %s", time.Since(start).Seconds(), what) }
+	check(s.Store.CreateTables(ctx))
+	r, err := s.Store.Load(ctx, in)
+	if r != nil {
+		nodes := 0
+		for _, n := range r.Nodes {
+			nodes += n
+		}
+		step(fmt.Sprintf("%d triples, %d nodes of %d types", r.Triples, nodes, len(r.Nodes)))
+		notes := make([]string, 0, len(r.Notes))
+		for n := range r.Notes {
+			notes = append(notes, n)
+		}
+		sort.Strings(notes)
+		for _, n := range notes {
+			log.Printf("%8d x %s", r.Notes[n], n)
+		}
+	}
+	check(err)
+	step("copied, now the indexes")
+	check(s.Store.CreateIndexes(ctx))
+	check(s.Store.Adopt(ctx, input))
+	step("done")
+}
+
+func check(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

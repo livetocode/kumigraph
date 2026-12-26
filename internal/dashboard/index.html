@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumigraph</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 0 120 120'%3E%3Cpath fill='%23788bb8' d='M31.5 64.9V106h17V55.2ZM31.5 14v20.9l17-9.7V14Z'/%3E%3Cpath fill='%23e4572e' d='M31.1 60 111.1 14H77L-.6 58.6v2.8L27 77.3V60ZM53 92.2 77 106h34.1L53 72.6Z'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: light dark; --bg: #f5f6f9; --card: #fff; --head: #fafbfc; --line: #dfe3ec; --ink: #1d2b4a; --soft: #5c6780; --accent: #e4572e; --good: #2e8b57; --warn: #b8730a; --bad: #cc2f2f }
+@media (prefers-color-scheme: dark) { :root { --bg: #11151f; --card: #1a2030; --head: #1f2638; --line: #2e374d; --ink: #e9ecf4; --soft: #9aa5bd; --accent: #ff7a4d; --good: #5cc98b; --warn: #eab04d; --bad: #ff7b72 } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
+header { display: flex; flex-wrap: wrap; align-items: stretch; background: var(--card); border-bottom: 1px solid var(--line); padding: 0 24px }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 600; letter-spacing: -.02em; padding: 12px 28px 12px 0 }
+.brand svg { width: 34px; height: 34px }
+.ink { fill: var(--ink) } .accent { fill: var(--accent) }
+nav { display: flex; flex-wrap: wrap }
+nav button { font: inherit; color: var(--soft); background: none; border: 0; border-bottom: 3px solid transparent; padding: 14px 14px 11px; cursor: pointer; display: flex; gap: 7px; align-items: center }
+nav button[aria-selected=true] { color: var(--ink); border-color: var(--accent) }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.side { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--soft); font-size: 13px; padding: 8px 0 }
+select, input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px }
+main { padding: 22px 24px; max-width: 1500px; margin: auto }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-flow: dense; gap: 16px }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.wide { grid-column: span 2 }
+@media (max-width: 760px) { .wide { grid-column: auto } main, header { padding-left: 14px; padding-right: 14px } }
+.card h2 { display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 600; margin: 0; padding: 11px 16px; background: var(--head); border-bottom: 1px solid var(--line) }
+.figures { display: flex; flex-wrap: wrap; gap: 14px 30px; padding: 15px 16px }
+.figures div { min-width: 62px } .figures span { display: block; color: var(--soft); font-size: 13px }
+.figures b { font-size: 25px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap }
+.note { padding: 0 16px 14px; margin: 0; color: var(--soft); font-size: 13px; overflow-wrap: anywhere }
+.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--good); flex: none }
+.dot.warn { background: var(--warn); border-radius: 2px } .dot.bad { background: var(--bad); clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0 }
+.state { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 400; color: var(--soft) }
+.chart { display: block; width: 100%; height: 74px; padding: 0 16px 12px } .chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke }
+.tools { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; color: var(--soft) }
+.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px }
+table { border-collapse: collapse; width: 100% } th, td { padding: 7px 16px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap }
+tr:last-child td { border-bottom: 0 } th { background: var(--head); font-weight: 600; font-size: 13px } th button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0 }
+th:first-child, td:first-child { text-align: left } .bad-text { color: var(--bad) }
+#lost { background: var(--bad); color: #fff; padding: 9px 24px } [hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="-2 0 120 120" aria-hidden="true"><path class="ink" d="M31.5 64.9V106h17V55.2ZM31.5 14v20.9l17-9.7V14Z"/><path class="accent" d="M31.1 60 111.1 14H77L-.6 58.6v2.8L27 77.3V60ZM53 92.2 77 106h34.1L53 72.6Z"/></svg>kumigraph</div>
+  <nav role="tablist" id="tabs"></nav>
+  <div class="side"><label id="pick" hidden>Server <select id="host"></select></label><span id="when" aria-live="off"></span></div>
+</header>
+<div id="lost" role="alert" hidden></div>
+<main id="main"><p class="note">Reading the metrics…</p></main>
+<script>
+"use strict";
+// What is shown comes from two readings of /metrics: the counters only grow, so a rate is a difference.
+const every = 2000, kept = 60, hosts = new Map();
+let tab = location.hash.slice(1) || "overview", chosen = "", latest = "", search = "", sort = { by: 1, down: true };
+
+function parse(text) {
+  const m = new Map();
+  for (const line of text.split("\n")) {
+    const at = /^([a-zA-Z_:][\w:]*)(?:\{(.*)\})? (\S+)$/.exec(line);
+    if (!at) continue;
+    const labels = {};
+    for (const l of (at[2] || "").matchAll(/(\w+)="((?:[^"\\]|\\.)*)"/g)) labels[l[1]] = l[2].replace(/\\(.)/g, (_, c) => c === "n" ? "\n" : c);
+    if (!m.has(at[1])) m.set(at[1], []);
+    m.get(at[1]).push({ labels, value: Number(at[3].replace("Inf", "Infinity")) });
+  }
+  return m;
+}
+const is = (l, w) => Object.keys(w).every(k => l[k] === w[k]);
+const sum = (s, name, want = {}) => (s.m.get("kumigraph_" + name) || []).reduce((n, x) => is(x.labels, want) ? n + x.value : n, 0);
+const raw = (s, name) => (s.m.get(name) || [{ value: 0 }])[0].value;
+
+// change is the growth of a counter over the last seconds; a server that started again counts from 0.
+function change(h, name, want, seconds = 10) {
+  const last = h.at(-1), first = h.find(s => s.at >= last.at - seconds * 1000 - 100);
+  return { by: sum(last, name, want) - sum(first, name, want), over: (last.at - first.at) / 1000 };
+}
+const rate = (h, name, want, seconds) => { const c = change(h, name, want, seconds); return c.over > 0 ? c.by / c.over : 0 };
+function quantile(h, name, q, want = {}) {
+  const last = h.at(-1), first = h.length > 1 ? h[0] : null, by = new Map();
+  for (const [s, sign] of [[last, 1], [first, -1]])
+    for (const x of s && s.m.get("kumigraph_" + name + "_bucket") || []) if (is(x.labels, want)) { const le = Number(x.labels.le.replace("+Inf", "Infinity")); by.set(le, (by.get(le) || 0) + sign * x.value) }
+  const all = [...by].sort((a, b) => a[0] - b[0]), total = all.length ? all.at(-1)[1] : 0;
+  if (!total) return null;
+  let under = 0, low = 0;
+  for (const [le, n] of all) {
+    if (n >= q * total) return le === Infinity ? low : low + (le - low) * (q * total - under) / (n - under);
+    under = n; low = le;
+  }
+  return low;
+}
+
+const number = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " G" : n >= 1e7 ? (n / 1e6).toFixed(1) + " M" : n >= 100 || Number.isInteger(n) ? Math.round(n).toLocaleString("en") : n.toFixed(n < 1 ? 2 : 1);
+const bytes = n => { let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++ } return n.toFixed(n < 10 && i ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][i] };
+const time = s => s === null ? "–" : s < .001 ? "<1 ms" : s < 1 ? (s * 1000).toFixed(s < .01 ? 1 : 0) + " ms" : s.toFixed(1) + " s";
+const since = s => { s = Math.max(0, Math.floor(s)); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m ? m + "m " + s % 60 + "s" : s + "s" };
+
+function el(name, attributes = {}, ...children) {
+  const e = document.createElement(name);
+  for (const [k, v] of Object.entries(attributes)) if (k.startsWith("on")) e[k] = v; else if (v !== null) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+const words = { "": "Good", warn: "Warning", bad: "Problem" };
+const dot = (level, text) => el("span", { class: "state" }, el("span", { class: "dot " + level }), text ?? words[level]);
+const figure = (label, value, cls = "") => el("div", {}, el("span", {}, label), el("b", { class: cls }, String(value)));
+function card(title, level, figures, note, extra, wide) {
+  const c = el("section", { class: "card" + (wide ? " wide" : "") }, el("h2", {}, title, level === null ? "" : dot(level)), el("div", { class: "figures" }, ...figures));
+  if (extra) c.append(extra);
+  if (note) c.append(el("p", { class: "note" }, note));
+  return c;
+}
+function line(values, label) {
+  const top = Math.max(1, ...values), ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "polyline");
+  for (const [k, v] of Object.entries({ class: "chart", viewBox: "0 0 100 40", preserveAspectRatio: "none", role: "img", "aria-label": label })) s.setAttribute(k, v);
+  p.setAttribute("points", values.map((v, i) => (values.length > 1 ? i / (values.length - 1) * 100 : 0).toFixed(2) + "," + (39 - v / top * 37).toFixed(2)).join(" "));
+  s.append(p);
+  return s;
+}
+const history = (h, name) => h.slice(1).map((s, i) => Math.max(0, (sum(s, name) - sum(h[i], name)) / ((s.at - h[i].at) / 1000)));
+
+function levels(h) {
+  const s = h.at(-1);
+  if (s.m.has("kumigraph_relay_active")) {
+    const lost = change(h, "relay_failures_total", {}, 60).by;
+    return { relay: !sum(s, "relay_other_reachable") || sum(s, "relay_problems") ? "bad" : sum(s, "relay_paused") || sum(s, "relay_queue_age_seconds") > 60 || lost ? "warn" : "" };
+  }
+  const max = sum(s, "pool_connections", { state: "max" });
+  return {
+    postgres: !sum(s, "postgres_up") ? "bad" : sum(s, "pool_connections", { state: "used" }) >= max ? "warn" : "",
+    requests: change(h, "requests_total", { result: "error" }, 60).by > 0 ? "warn" : "",
+    slow: change(h, "slow_requests_total", {}, 60).by > 0 ? "warn" : "",
+    indexes: sum(s, "indexes_to_build") > 0 ? "warn" : "",
+  };
+}
+
+function program(h) {
+  const s = h.at(-1), info = (s.m.get("kumigraph_build_info") || [{ labels: {} }])[0].labels;
+  return card(info.host || "server", null, [figure("Version", info.version || "?"), figure("Uptime", since(s.at / 1000 - raw(s, "process_start_time_seconds"))),
+    figure("Memory", bytes(raw(s, "process_resident_memory_bytes"))), figure("CPU", h.length < 2 ? "–" : (100 * (raw(s, "process_cpu_seconds_total") - raw(h.at(-2), "process_cpu_seconds_total")) / ((s.at - h.at(-2).at) / 1000)).toFixed(0) + " %")]);
+}
+function overview(h) {
+  const s = h.at(-1), l = levels(h), pool = state => sum(s, "pool_connections", { state }), total = sum(s, "requests_total"), errors = sum(s, "requests_total", { result: "error" });
+  const kinds = ["query", "mutation"].map(kind => card(kind === "query" ? "Queries" : "Mutations", null, [figure("Per second", number(rate(h, "requests_total", { kind }))),
+    figure("Median", time(quantile(h, "request_duration_seconds", .5, { kind }))), figure("95 %", time(quantile(h, "request_duration_seconds", .95, { kind }))), figure("Total", number(sum(s, "requests_total", { kind })))], "Times of the last two minutes"));
+  const sql = change(h, "sql_statements_total", {}, 60), wait = change(h, "sql_seconds_total", {}, 60), left = sum(s, "indexes_to_build"), nodes = (s.m.get("kumigraph_nodes") || []);
+  return el("div", { class: "cards" }, program(h),
+    card("Requests", l.requests, [figure("Current", number(sum(s, "requests_in_flight"))), figure("Per second", number(rate(h, "requests_total", {}))), figure("Total", number(total)),
+      figure("With errors", number(errors), errors ? "bad-text" : ""), figure("Answers", bytes(sum(s, "response_bytes_total")))], null, line(history(h, "requests_total"), "Requests per second, last two minutes"), true),
+    card("PostgreSQL", l.postgres, [figure("State", sum(s, "postgres_up") ? "Up" : "Down", sum(s, "postgres_up") ? "" : "bad-text"), figure("Used", pool("used") + " / " + pool("max")), figure("Idle", pool("idle")), figure("SQL mean", sql.by ? time(wait.by / sql.by) : "–")],
+      "Waited " + time(sum(s, "pool_wait_seconds_total")) + " for a connection since the start"),
+    ...kinds,
+    card("Slow requests", l.slow, [figure("Total", number(sum(s, "slow_requests_total"))), figure("Last minute", number(change(h, "slow_requests_total", {}, 60).by))], "Their GraphQL and SQL are in the log of the server"),
+    card("Data", null, [figure("Nodes", number(nodes.reduce((n, x) => n + x.value, 0))), figure("Types", nodes.length), figure("Size", bytes(sum(s, "database_bytes")))], "Estimated by PostgreSQL, up to 5 minutes old"),
+    card("Schema", l.indexes, [figure("Version", sum(s, "schema_version")), figure("Indexes to build", left)], left ? "They are being made in the background; the requests go on" : "Every index is ready"),
+    card("Retries", null, [figure("Total", number(sum(s, "retries_total"))), ...(s.m.get("kumigraph_retries_total") || []).map(x => figure(x.labels.reason, number(x.value)))], "Transactions that ran again by themselves"));
+}
+function relay(h) {
+  const s = h.at(-1), base = v => ((s.m.get("kumigraph_relay_active") || []).find(x => x.value === v) || { labels: {} }).labels.database || "?";
+  const results = name => (s.m.get("kumigraph_" + name) || []).map(x => figure(x.labels.result, number(x.value), /different|unknown|refused|twice/.test(x.labels.result) ? "bad-text" : ""));
+  const times = [1, 0].map(v => { const database = base(v); return card(database + (v ? " (active)" : " (copy)"), null, [figure("Median", time(quantile(h, "relay_request_duration_seconds", .5, { database }))), figure("95 %", time(quantile(h, "relay_request_duration_seconds", .95, { database }))),
+    figure("Requests", number(sum(s, "relay_request_duration_seconds_count", { database }))), figure("Failures", number(sum(s, "relay_failures_total", { database })))]) });
+  return el("div", { class: "cards" }, program(h),
+    card("Relay", levels(h).relay, [figure("Answers", base(1)), figure("Copy", sum(s, "relay_paused") ? "Paused" : "On"), figure(base(0), sum(s, "relay_other_reachable") ? "Reachable" : "Unreachable", sum(s, "relay_other_reachable") ? "" : "bad-text"),
+      figure("Queue", number(sum(s, "relay_queue_entries"))), figure("Oldest", since(sum(s, "relay_queue_age_seconds"))), figure("Problems", number(sum(s, "relay_problems")), sum(s, "relay_problems") ? "bad-text" : "")], "The problems are described in /relay/problems", null, true),
+    ...times, card("Writes copied", null, results("relay_writes_total")), card("Queries compared", null, results("relay_queries_compared_total")));
+}
+
+function table(h, unit, columns, rows) {
+  const wanted = search.toLowerCase(), shown = rows.filter(r => r[0].toLowerCase().includes(wanted)).sort((a, b) => (sort.down ? -1 : 1) * (typeof a[sort.by] === "string" ? a[sort.by].localeCompare(b[sort.by]) : a[sort.by] - b[sort.by]) || a[0].localeCompare(b[0]));
+  const head = el("tr", {}, ...columns.map(([name], i) => el("th", { scope: "col", "aria-sort": sort.by === i ? sort.down ? "descending" : "ascending" : null }, el("button", { onclick: () => { sort = { by: i, down: sort.by === i ? !sort.down : i > 0 }; draw() } }, name + (sort.by === i ? sort.down ? " ↓" : " ↑" : "")))));
+  const field = el("input", { type: "search", id: "search", placeholder: "Filter by name", "aria-label": "Filter by name", oninput: e => { search = e.target.value; draw() } });
+  field.value = search;
+  return el("div", {}, el("div", { class: "tools" }, field, shown.length + " " + unit),
+    el("div", { class: "scroll" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...shown.map(r => el("tr", {}, ...columns.map(([, show, bad], i) => el("td", { class: bad && r[i] ? "bad-text" : null }, show ? show(r[i]) : r[i]))))))));
+}
+function operations(h) {
+  const names = [...new Set((h.at(-1).m.get("kumigraph_operations_total") || []).map(x => x.labels.operation))];
+  return table(h, "operations", [["Operation"], ["Total", number], ["Per second", number], ["Mean", time], ["Mean, last 10 s", time], ["Total time", time], ["Errors", number, true]], names.map(operation => {
+    const s = h.at(-1), total = sum(s, "operations_total", { operation }), spent = sum(s, "operation_seconds_total", { operation }), n = change(h, "operations_total", { operation }), t = change(h, "operation_seconds_total", { operation });
+    return [operation, total, n.over ? n.by / n.over : 0, spent / total, n.by ? t.by / n.by : null, spent, sum(s, "operations_total", { operation, result: "error" })];
+  }));
+}
+function types(h) {
+  const all = h.at(-1).m.get("kumigraph_nodes") || [], total = all.reduce((n, x) => n + x.value, 0) || 1;
+  return table(h, "types", [["Type"], ["Nodes, estimated", number], ["Share", n => n.toFixed(1) + " %"]], all.map(x => [x.labels.type, x.value, 100 * x.value / total]));
+}
+
+function draw() {
+  const h = hosts.get(chosen || latest);
+  if (!h) return;
+  const isRelay = h.at(-1).m.has("kumigraph_relay_active"), l = levels(h), worst = Object.values(l).includes("bad") ? "bad" : Object.values(l).includes("warn") ? "warn" : "";
+  const pages = isRelay ? { overview: ["Relay", relay, worst] } : { overview: ["Overview", overview, worst], operations: ["Operations", operations], types: ["Types", types] };
+  if (!pages[tab]) tab = "overview";
+  document.title = (worst === "bad" ? "✖ " : worst ? "! " : "") + "Kumigraph";
+  const focused = document.activeElement, was = focused && focused.id === "search" ? focused.selectionStart : -1, wasTab = focused && focused.dataset.tab;
+  document.getElementById("tabs").replaceChildren(...Object.entries(pages).map(([k, [name, , level]]) => el("button", { role: "tab", "data-tab": k, "aria-selected": String(k === tab), onclick: () => { tab = k; search = ""; sort = { by: 1, down: true }; location.replace("#" + k); draw() } }, level === undefined ? "" : el("span", { class: "dot " + level, title: words[level] }), name)));
+  document.getElementById("main").replaceChildren(pages[tab][1](h));
+  if (was >= 0) { const f = document.getElementById("search"); if (f) { f.focus(); f.setSelectionRange(was, was) } }
+  if (wasTab) document.querySelector(`[data-tab="${wasTab}"]`)?.focus();
+  document.getElementById("when").textContent = new Date(h.at(-1).at).toLocaleTimeString();
+  // a service may send each reading to another server: each one has its own counters
+  const pick = document.getElementById("host");
+  document.getElementById("pick").hidden = hosts.size < 2;
+  if (pick.options.length !== hosts.size) pick.replaceChildren(...[...hosts.keys()].sort().map(k => el("option", { value: k }, k)));
+  if (document.activeElement !== pick) pick.value = chosen || latest;
+}
+document.getElementById("host").onchange = e => { chosen = e.target.value; draw() };
+
+onhashchange = () => { tab = location.hash.slice(1); draw() };
+
+async function read() {
+  const lost = document.getElementById("lost");
+  try {
+    const r = await fetch("metrics", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("status " + r.status);
+    const s = { at: Date.now(), m: parse(await r.text()) }, info = (s.m.get("kumigraph_build_info") || [{ labels: {} }])[0].labels;
+    latest = info.host || location.host;
+    if (hosts.size > 1 && !chosen) chosen = [...hosts.keys()][0];
+    const h = hosts.get(latest) || [];
+    if (h.length && raw(h.at(-1), "process_start_time_seconds") !== raw(s, "process_start_time_seconds")) h.length = 0;
+    h.push(s);
+    if (h.length > kept) h.shift();
+    hosts.set(latest, h);
+    lost.hidden = true;
+    draw();
+  } catch (e) {
+    lost.textContent = "The server does not answer (" + e.message + "). What is below is old.";
+    lost.hidden = false;
+  }
+  setTimeout(read, document.hidden ? 5 * every : every);
+}
+read();
+</script>
+</body>
+</html>

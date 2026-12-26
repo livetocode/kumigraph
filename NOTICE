@@ -1,0 +1,13 @@
+Kumigraph
+Copyright 2026 The Kumigraph authors
+
+This product includes software developed by the Dgraph project (https://github.com/dgraph-io/dgraph),
+SPDX-FileCopyrightText: © 2017-2026 Istari Digital, Inc., under the Apache License, Version 2.0.
+
+It comes from commit 6c1f2b642395c6a7d61ac98668fa8d8585c33b55. The files that derive from it keep their notice, and say
+where they come from and that they were modified. They are in:
+  schema/, authorization/, internal/x/          the GraphQL schema, its validation, the tokens and a few helpers
+  compat/                                       the end-to-end tests, adapted to run against Kumigraph
+schema/testdata/ and the YAML files of schema/ are test data of the same project, almost unchanged.
+
+Dgraph is a trademark of its owner. Kumigraph is an independent project, neither affiliated with nor endorsed by it.
