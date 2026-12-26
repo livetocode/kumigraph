@@ -38,6 +38,13 @@ securityContext:
       key: {{ .Values.database.key | quote }}
 {{- end }}
 
+{{- define "kumigraph.pseudonyms" -}}
+{{- with .Values.export.anonymize }}{{ if .existingSecret -}}
+- name: KUMIGRAPH_ANONYMIZE_KEY
+  valueFrom:
+    secretKeyRef: {name: {{ .existingSecret | quote }}, key: {{ .key | quote }}}
+{{- end }}{{ end }}
+{{- end }}
 {{- define "kumigraph.exports" -}}
 {{ required "export.existingClaim: the volume for the exports is required" .Values.export.existingClaim | quote }}
 {{- end }}

@@ -12,7 +12,7 @@ git config core.hooksPath .githooks   # format and linter before each commit
 ./check.sh full                       # and the known vulnerabilities of the dependencies
 ```
 
-`check.sh` starts a PostgreSQL in a container called `kumigraph-test`, on the port 5547. `TEST_DATABASE_URL` replaces it. Before a commit, it must pass.
+`check.sh` starts a PostgreSQL in a container called `kumigraph-test`, on the port 5547. `TEST_DATABASE_URL` replaces it. Before a commit, it must pass. `deploy/refresh-dev-test.sh` tests the script that refreshes a development database.
 
 ## Rules
 

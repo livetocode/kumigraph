@@ -27,18 +27,20 @@ import (
 
 func main() {
 	schemaFile := flag.String("schema", "", "GraphQL schema of a new database. The database keeps it: later, send another one to /admin/schema")
-	db := flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL URL")
+	db := flag.String("db", "", "PostgreSQL URL, or DATABASE_URL in the environment")
 	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
 	ddl := flag.Bool("ddl", false, "print the DDL and stop")
 	load := flag.String("import", "", "create the tables in an empty database, fill them from an RDF export of Dgraph (.rdf.gz), and stop")
 	export := flag.String("export", "", "write the database in a new directory of this one, in the format of dgraph export, and stop; a running server goes on. The mutation export of /admin does the same")
 	rulesFile := flag.String("anonymize", "", "with -export: leave out or change the values as this file of rules says (YAML); without it: only check the rules against -schema, and stop")
+	secret := flag.String("anonymize-key", "", "or KUMIGRAPH_ANONYMIZE_KEY in the environment: a secret of 32 characters or more, for exports to anonymize that give the same pseudonym to the same value each time; without it, each export has its own pseudonyms")
+	keepFrom := flag.String("keep-new-from", "", "or KUMIGRAPH_KEEP_NEW_FROM in the environment; with -import: the PostgreSQL URL of a database that an import made earlier; the nodes that were added to it since are added to the new one. Without -schema, its schema is used")
 	exportDir := flag.String("export-dir", "export", "where the mutation export of /admin writes, when it gives no destination")
 	follow := flag.Bool("follow-fields", false, "keep the data of a field that moves between a type and its interface, or whose interface has another name; Dgraph leaves it behind, so only once Dgraph is not used any more")
 	trigram := flag.Bool("trigram", true, "index the regexp filters (needs the extension pg_trgm)")
 	indexes := flag.String("indexes", "all", "all: every index of @search, like Dgraph; useful: only the ones that are worth it for the data, which makes the writes faster. The answers are the same")
 	tune := flag.Bool("tune", false, "make the indexes as -indexes says, and stop; a running server goes on")
-	token := flag.String("admin-token", os.Getenv("KUMIGRAPH_ADMIN_TOKEN"), "token that /admin and /alter want in the header X-Dgraph-AuthToken")
+	token := flag.String("admin-token", "", "token that /admin and /alter want in the header X-Dgraph-AuthToken, or KUMIGRAPH_ADMIN_TOKEN in the environment")
 	whitelist := flag.String("whitelist", "", "addresses and networks that may use /admin and /alter, separated by commas; this machine always may")
 	recut := flag.Bool("recut", false, "cut again the words of the searches by term and fulltext, after a new version of Kumigraph changed them, and stop")
 	timeout := flag.Duration("timeout", time.Minute, "how long a request may last, 0 for no limit")
@@ -54,6 +56,12 @@ func main() {
 	start := logs.Flags()
 	flag.Parse()
 	start()
+	// not as defaults of the options: the help shows those, and these are secrets
+	for name, value := range map[string]*string{"DATABASE_URL": db, "KUMIGRAPH_ADMIN_TOKEN": token, "KUMIGRAPH_ANONYMIZE_KEY": secret, "KUMIGRAPH_KEEP_NEW_FROM": keepFrom} {
+		if *value == "" {
+			*value = os.Getenv(name)
+		}
+	}
 	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
 		// Little memory stays in use between two requests, so the default collects all the time: a quarter of the CPU
 		// of this program. Near the limit, it collects as often as needed.
@@ -74,6 +82,26 @@ func main() {
 		input, err = os.ReadFile(*schemaFile)
 		check(err)
 	}
+	ctx := context.Background()
+	var old *server.Server
+	if *keepFrom != "" {
+		if *load == "" {
+			logs.Fatal("-keep-new-from needs -import")
+		}
+		old, err = server.New("")
+		check(err)
+		old.Store.Pool, err = postgres.Open(ctx, *keepFrom)
+		check(err)
+		check(old.Refresh(ctx))
+		_, text, err := old.Store.Saved(ctx)
+		check(err)
+		if text == "" {
+			logs.Fatal("the database of -keep-new-from has no schema")
+		}
+		if len(input) == 0 {
+			input = []byte(text)
+		}
+	}
 	s, err := server.New(string(input))
 	check(err)
 	s.Store.Trigram, s.Store.Tuned = *trigram, *indexes == "useful"
@@ -91,6 +119,7 @@ func main() {
 		check(err)
 		rules, err = anonymize.Read(text)
 		check(err)
+		rules.Secret = *secret
 		if *export == "" {
 			if len(input) == 0 {
 				logs.Fatal("-anonymize needs -export, or -schema to check the rules")
@@ -101,12 +130,11 @@ func main() {
 			return
 		}
 	}
-	ctx := context.Background()
 	s.Store.Pool, err = postgres.Open(ctx, *db)
 	check(err)
 	check(s.Store.Pool.Ping(ctx))
 	if *load != "" {
-		importRDF(ctx, s, string(input), *load)
+		importRDF(ctx, s, string(input), *load, old)
 		return
 	}
 	if *export != "" {
@@ -139,6 +167,7 @@ func main() {
 	admin, err := server.NewAdmin(s)
 	check(err)
 	admin.Token, admin.Allowed, admin.ExportDir = *token, allowed, *exportDir
+	admin.AnonymizeKey = *secret
 	// a client that sends nothing, or does not read its answer, must not hold a connection for ever
 	h := &http.Server{Addr: *addr, Handler: admin.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 5 * time.Minute}
 	if *timeout > 0 {
@@ -174,7 +203,7 @@ func containerMemory() int64 {
 	return 64 << 30
 }
 
-func importRDF(ctx context.Context, s *server.Server, input, name string) {
+func importRDF(ctx context.Context, s *server.Server, input, name string, old *server.Server) {
 	if input == "" {
 		logs.Fatal("an import needs -schema")
 	}
@@ -188,14 +217,18 @@ func importRDF(ctx context.Context, s *server.Server, input, name string) {
 		slog.Info("import: "+what, append(fields, "duration", logs.Seconds(time.Since(start)))...)
 	}
 	check(s.Store.CreateTables(ctx))
-	step("reading; it needs about 1.3 times the size of the uncompressed file in memory")
-	r, err := s.Store.Load(ctx, in)
+	step("reading; it usually needs 1.3 times the size of the uncompressed file in memory")
+	var from *postgres.Store
+	if old != nil {
+		from = old.Store
+	}
+	r, err := s.Store.Load(ctx, in, from)
 	if r != nil {
 		nodes := 0
 		for _, n := range r.Nodes {
 			nodes += n
 		}
-		step("read", "triples", r.Triples, "nodes", nodes, "types", len(r.Nodes))
+		step("read", "triples", r.Triples, "nodes", nodes, "types", len(r.Nodes), "kept", r.Kept)
 		notes := make([]string, 0, len(r.Notes))
 		for n := range r.Notes {
 			notes = append(notes, n)

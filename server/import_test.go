@@ -77,7 +77,7 @@ func importWith(t *testing.T, input, rdf string) (*Server, map[string]int, error
 	if err := s.Store.CreateTables(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.Store.Load(ctx, strings.NewReader(rdf))
+	r, err := s.Store.Load(ctx, strings.NewReader(rdf), nil)
 	if err != nil {
 		return s, nil, err
 	}

@@ -76,3 +76,26 @@ func TestMaskKeys(t *testing.T) {
 		t.Error(l)
 	}
 }
+
+// Two exports agree when they have the same key, and only then.
+func TestSecret(t *testing.T) {
+	pseudonym := func(secret string) string {
+		p, err := (&Rules{Secret: secret}).Plan(&model.Model{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.pseudonym("Bob")
+	}
+	long := strings.Repeat("k", MinSecret)
+	for _, c := range []struct {
+		first, second string
+		same          bool
+	}{{long, long, true}, {long, long + "k", false}, {"", "", false}} {
+		if a, b := pseudonym(c.first), pseudonym(c.second); (a == b) != c.same {
+			t.Errorf("%q and %q: %s and %s", c.first, c.second, a, b)
+		}
+	}
+	if _, err := (&Rules{Secret: long[1:]}).Plan(&model.Model{}); err == nil || strings.Contains(err.Error(), "kkk") {
+		t.Errorf("a short key: %v", err)
+	}
+}

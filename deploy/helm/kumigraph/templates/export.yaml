@@ -20,13 +20,31 @@ spec:
           containers:
             - name: export
               {{- include "kumigraph.image" . | nindent 14 }}
-              args: ["-export=/data", "-log-format={{ .Values.log.format }}", "-log-level={{ .Values.log.level }}"]
+              args: ["-export=/data", {{ if .Values.export.anonymize.rules }}"-anonymize=/etc/kumigraph/rules.yaml", {{ end }}"-log-format={{ .Values.log.format }}", "-log-level={{ .Values.log.level }}"]
               env: {{ include "kumigraph.database" . | nindent 16 }}
+                {{- include "kumigraph.pseudonyms" . | nindent 16 }}
               resources: {{ toYaml .Values.resources | nindent 16 }}
               volumeMounts:
                 - {name: data, mountPath: /data}
+                {{- if .Values.export.anonymize.rules }}
+                - {name: rules, mountPath: /etc/kumigraph, readOnly: true}
+                {{- end }}
           volumes:
             - name: data
               persistentVolumeClaim:
                 claimName: {{ include "kumigraph.exports" . }}
+            {{- if .Values.export.anonymize.rules }}
+            - name: rules
+              configMap: {name: {{ include "kumigraph.name" . }}-anonymize}
+            {{- end }}
+{{- if .Values.export.anonymize.rules }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kumigraph.name" . }}-anonymize
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+data:
+  rules.yaml: {{ toYaml .Values.export.anonymize.rules | nindent 4 }}
+{{- end }}
 {{- end }}

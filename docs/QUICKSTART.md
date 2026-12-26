@@ -76,7 +76,7 @@ sed 's/price: Float @search/price: Float @search\n  pages: Int @search/' example
 
 ## Without Docker
 
-With Go 1.27 and a PostgreSQL 18 that you already have:
+With Go 1.27 and a PostgreSQL (17 or later) that you already have:
 
 ```bash
 go run ./cmd/kumigraph -db postgres://user:password@localhost/mydb -schema examples/bookshop.graphql -addr 127.0.0.1:8080

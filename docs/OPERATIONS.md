@@ -10,13 +10,13 @@ Installing, watching, saving and changing a Kumigraph in production.
 The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64. It is about 20 MB, without a shell and without rights. It holds three programs: `kumigraph`, which it starts, `relay` and `record`.
 
 ```bash
-docker run --rm livetocode/kumigraph:0.4.0 -help
-docker run --rm --entrypoint /relay livetocode/kumigraph:0.4.0 -help
+docker run --rm livetocode/kumigraph:0.5.0 -help
+docker run --rm --entrypoint /relay livetocode/kumigraph:0.5.0 -help
 ```
 
 In production, name an exact version: `latest` and `0.2` move with the releases. The chart uses the version that it was made for.
 
-PostgreSQL is not in the chart: use the one that you operate, or an operator. With [CloudNativePG](https://cloudnative-pg.io), the secret `<cluster>-app` already has the right key (`uri`).
+PostgreSQL is not in the chart. The tests run on versions 17 and 18: use the one that you operate, or an operator. With [CloudNativePG](https://cloudnative-pg.io), the secret `<cluster>-app` already has the right key (`uri`).
 
 ```bash
 helm install kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-app --set-file schema=schema.graphql
@@ -30,6 +30,7 @@ helm install kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-ap
 | `schema` | Only for an empty database. The database then keeps the schema |
 | `extraArgs` | Options of the program, for example `["-timeout", "30s"]` |
 | `export.enabled`, `export.schedule`, `export.existingClaim` | An export on a volume, on a schedule. Nothing removes the old ones |
+| `export.anonymize.rules`, `export.anonymize.existingSecret` | [Anonymizes](#anonymize-for-development) the scheduled export, with [pseudonyms that do not change](#refresh-a-development-database) |
 | `export.admin` | Gives this volume to the servers too, for the mutation `export`. With several servers it must be `ReadWriteMany` |
 | `relay.enabled`, `relay.dgraph` | The relay of a [migration](MIGRATION.md). Always one only |
 | `serviceMonitor.enabled`, `dashboards.enabled` | Prometheus and Grafana |
@@ -209,10 +210,74 @@ keep:
 
 - **Closed by default**: a text field (or a place, or an `@embedding`) without a rule stops the export, which names it. Numbers, dates, booleans, enums and links stay, unless they are in `drop`. A `@secret` is never exported.
 - With several rules for a field, the strictest wins: `drop`, `replace`, `mask`, `keep`.
-- The key of the pseudonyms is random, and is written nowhere: two exports have different ones.
+- The key of the pseudonyms is random, and is written nowhere: two exports have different ones. To get the same ones each time, [give a key](#refresh-a-development-database).
 - Check the rules in continuous integration, without a database: `kumigraph -schema schema.graphql -anonymize rules.yaml`.
 - Over HTTP: give the text of the file in `anonymizeRules`. The option `anonymous` of Dgraph is about S3, and is refused.
 - **This lowers the risk, it does not guarantee anonymity.** A name written inside a text that you keep stays there. At the end, the log names the kept fields that hold mail addresses.
+
+## Refresh a development database
+
+Production exports an anonymized copy each night. Development starts again from it, and keeps the nodes that were made there.
+
+**1. In production**, make a key once, and keep it there. With it, the same value gets the same pseudonym in each export, so a link to an anonymized `@id` stays right.
+
+```bash
+kubectl create secret generic kumigraph-pseudonyms --from-literal=key="$(openssl rand -hex 32)"
+```
+
+```bash
+helm upgrade kumigraph deploy/helm/kumigraph --reuse-values --set export.enabled=true,export.existingClaim=dev-data \
+  --set-file export.anonymize.rules=rules.yaml --set export.anonymize.existingSecret=kumigraph-pseudonyms
+```
+
+Without the chart, the key is in the variable `KUMIGRAPH_ANONYMIZE_KEY`. It is as secret as the data: whoever has it can check whether a name is in the export. Never give it to development.
+
+**2. In development**, import into a new empty database. `$OLD` is only read, and its server goes on.
+
+```bash
+kumigraph -db "$NEW" -import g01.rdf.gz -keep-new-from "$OLD"
+```
+
+Without `-schema`, the new database has the schema of the old one: the one that you develop, and not the one of production.
+
+**3. Give `$NEW` to the server**, and drop the old database when all is well. What is written to the old one after the import has started is lost.
+
+| In development, since the last refresh | After |
+|---|---|
+| A new node | Kept, with its links in both directions, and a new `id` |
+| A new node, whose `@id` is now in production too | Production wins, and the log counts it |
+| A change of a node of production, or a new link between two of them | Lost: production wins |
+| A link to a node that production deleted | Removed, and the log counts it |
+| A deleted node of production | Back again |
+
+- The first time, import without `-keep-new-from`: only a database that an import of this version made can tell its new nodes.
+- Nodes are the same when they have the same `@id`. For a type without any `@id`, the internal `id` is used, that an export keeps.
+- A field that is a pseudonym in production is an ordinary value for a new node: only the export is anonymized, not what you write in development.
+
+### Each night, with two databases
+
+[`deploy/refresh-dev.sh`](../deploy/refresh-dev.sh) does steps 2 and 3 with two databases that stay: it empties and fills the one that the server does not use, checks it, then gives it to the server. The applications see nothing: they talk to Kumigraph, whose address does not change. The role of the databases needs no right to create or drop a database: a database of its own is enough, or the right `CREATE` on it and on its schema `public`.
+
+**Once**, make three secrets with the key `uri`: `kumigraph-dev-a` and `kumigraph-dev-b` have the URLs of the two databases, and `kumigraph-active` is a copy of the first one, or of the one in use. Install the chart with `database.existingSecret=kumigraph-active`. Only the script may change this secret: a tool that writes it again from Git or from a vault would undo the switch.
+
+**The first time**, development was not made by an import: `KEEP=no` starts again from production only, with the schema of development.
+
+```bash
+KEEP=no ./refresh-dev.sh /exports
+```
+
+**Then each night**, after the export of production has arrived. It takes the newest `anonymized.r…` of the directory, and never an export with the real values.
+
+```bash
+./refresh-dev.sh /exports
+```
+
+- **A failure before the switch changes nothing** for the server, and the script ends with an error: an export that is not complete, an import that fails, fewer than 80 % of the nodes that there were (`MIN_PERCENT`), or your own check.
+- **Your own check** is a command in `CHECK`, with the URL of the new database in `DATABASE_URL`. When it fails, the new database is emptied.
+- **After the switch**, a server that does not become ready within 5 minutes gets its database of before again.
+- **To go back** in the morning: `./refresh-dev.sh --back`. The other database is as it was at the switch, until the next refresh.
+- Run it in a pod, one at a time (`concurrencyPolicy: Forbid`), in an image that has a shell, `psql`, `kubectl` and `kumigraph` (`COPY --from=livetocode/kumigraph:0.5.0 /kumigraph /usr/local/bin/`). Give it the memory of [an import](MIGRATION.md#2-try-a-copy). Its service account reads the three secrets, patches `kumigraph-active`, and patches and watches the deployment.
+- The names of the secrets, of their key and of the deployment are variables, at the top of the script.
 
 ## Upgrade
 

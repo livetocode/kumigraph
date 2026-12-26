@@ -150,7 +150,7 @@ func useKumigraph(t *testing.T, input string, data []byte) {
 	s.Store.Pool = testdb.Open(t)
 	ctx := context.Background()
 	require.NoError(t, s.Store.CreateTables(ctx))
-	r, err := s.Store.Load(ctx, strings.NewReader(rdf.FromJSON(t, data)))
+	r, err := s.Store.Load(ctx, strings.NewReader(rdf.FromJSON(t, data)), nil)
 	require.NoError(t, err)
 	t.Log(r.Notes) // links without their inverse, and a field that is not in the schema
 	require.NoError(t, s.Store.CreateIndexes(ctx))

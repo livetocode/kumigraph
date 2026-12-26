@@ -46,7 +46,7 @@ kumigraph -db "$DATABASE_URL" -schema schema.graphql -import g01.rdf.gz
 kumigraph -db "$DATABASE_URL" -addr 127.0.0.1:8090
 ```
 
-**Memory.** The import holds the values in memory: give it 1.3 times the size of the uncompressed file (`gunzip -c g01.rdf.gz | wc -c`). For example, 2 GB for 10.8 million triples and 1.5 GB of RDF, in half a minute.
+**Memory.** The import holds the values in memory. Start with 1.3 times the size of the uncompressed file (`gunzip -c g01.rdf.gz | wc -c`). For example, 2 GB for 10.8 million triples and 1.5 GB of RDF, in half a minute. An export with a few very long values, of many MB each, needs more.
 A container that has less is killed without a message (exit code 137). Then empty the database, and start again with more.
 
 Identifiers (`0x…`), passwords and links are kept. The import names what it cannot place, such as the data of a field that the schema no longer has.

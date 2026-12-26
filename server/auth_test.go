@@ -84,7 +84,7 @@ func TestImportPassword(t *testing.T) {
 <0x1> <A.n> "x" <0x0> .
 <0x1> <A.pwd> "` + string(hash) + `"^^<xs:password> <0x0> .
 `
-	if r, err := s.Store.Load(ctx, strings.NewReader(rdf)); err != nil || len(r.Notes) > 0 {
+	if r, err := s.Store.Load(ctx, strings.NewReader(rdf), nil); err != nil || len(r.Notes) > 0 {
 		t.Fatal(r, err)
 	}
 	if got := must(t, s, `{ yes: checkAPassword(n: "x", pwd: "secret") { n } no: checkAPassword(n: "x", pwd: "secrex") { n } }`); got != `{"data":{"yes":{"n":"x"},"no":null}}` {

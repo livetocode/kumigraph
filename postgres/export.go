@@ -46,7 +46,7 @@ func (s *Store) Export(ctx context.Context, out io.Writer, format string, plan *
 		if t.Type == nil || plan != nil && plan.Type(t.Type) {
 			continue
 		}
-		n, err := e.nodes(ctx, tx, t)
+		n, err := e.nodes(ctx, tx, t, false, "")
 		if err != nil {
 			return nil, fmt.Errorf("exporting %s: %w", t.Name, err)
 		}
@@ -93,17 +93,18 @@ type exporter struct {
 	json    bool
 	plan    *anonymize.Plan // or nil
 	triples int64
+	linked  map[int64]bool // the nodes that pairs wrote, unless it is nil
 }
 
-// nodes writes the types and the values of the nodes of t.
-func (e *exporter) nodes(ctx context.Context, tx pgx.Tx, t Table) (n int64, err error) {
+// nodes writes the types and the values of the nodes of t that where chooses, or only their @id.
+func (e *exporter) nodes(ctx context.Context, tx pgx.Tx, t Table, onlyIDs bool, where string, args ...any) (n int64, err error) {
 	names := []string{t.Type.DgraphName}
 	for _, i := range t.Type.Interfaces {
 		names = append(names, i.DgraphName)
 	}
 	cols, fields := []string{"uid"}, []*model.Field{}
 	for _, c := range t.Columns {
-		if c.Words != "" || c.Field.Kind == model.Link {
+		if c.Words != "" || c.Field.Kind == model.Link || onlyIDs && !c.Field.XID {
 			continue
 		}
 		col := quote(c.Name)
@@ -112,7 +113,7 @@ func (e *exporter) nodes(ctx context.Context, tx pgx.Tx, t Table) (n int64, err 
 		}
 		cols, fields = append(cols, col), append(fields, c.Field)
 	}
-	rows, err := tx.Query(ctx, "SELECT "+strings.Join(cols, ", ")+" FROM "+quote(t.Name))
+	rows, err := tx.Query(ctx, "SELECT "+strings.Join(cols, ", ")+" FROM "+quote(t.Name)+where, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -252,6 +253,9 @@ func (e *exporter) pairs(ctx context.Context, tx pgx.Tx, f *model.Field, sql str
 	}
 	var src, dst int64
 	_, err = pgx.ForEachRow(rows, []any{&src, &dst}, func() error {
+		if e.linked != nil {
+			e.linked[src], e.linked[dst] = true, true
+		}
 		if e.json {
 			e.object(src, f.Predicate)
 			_, _ = fmt.Fprintf(e.out, `[{"uid":"%#x"}]}`, dst)

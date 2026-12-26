@@ -138,7 +138,7 @@ func load(t *testing.T, variant string) {
 		_, err := s.Store.Pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 		require.NoError(t, err)
 		require.NoError(t, s.Store.CreateTables(ctx))
-		r, err := s.Store.Load(ctx, strings.NewReader(rdf))
+		r, err := s.Store.Load(ctx, strings.NewReader(rdf), nil)
 		require.NoError(t, err)
 		require.Empty(t, r.Notes)
 		require.NoError(t, s.Store.CreateIndexes(ctx))

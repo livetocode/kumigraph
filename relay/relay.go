@@ -443,6 +443,7 @@ func (r *Relay) send(ctx context.Context, base string, e *Entry, most int64) (*r
 		return nil, fmt.Errorf("%s answers more than %d MB", base, most>>20)
 	}
 	resp.Header.Del("Content-Length")
+	resp.Header.Del(logs.Header) // the relay already gave it
 	return &reply{resp.StatusCode, resp.Header, body}, err
 }
 

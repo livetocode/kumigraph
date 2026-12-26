@@ -24,7 +24,7 @@ func Query(q string) string {
 	braces := 0 // open since the last parenthesis: an argument has none
 	for i := 0; i < len(q); {
 		if out.Len() > longest {
-			return out.String() + "..."
+			break
 		}
 		start, c := i, q[i]
 		switch {
@@ -45,7 +45,7 @@ func Query(q string) string {
 				i++
 			}
 			word = q[start:i]
-			out.WriteString(word)
+			out.WriteString(word[:min(len(word), longest)])
 		case digit(c) || c == '-':
 			for i++; i < len(q) && (digit(q[i]) || letter(q[i]) || strings.IndexByte(".+-", q[i]) >= 0); {
 				i++
@@ -68,7 +68,11 @@ func Query(q string) string {
 			i++
 		}
 	}
-	return strings.TrimSpace(out.String())
+	text := strings.TrimSpace(out.String())
+	if len(text) > longest {
+		return strings.ToValidUTF8(text[:longest], "") + "..."
+	}
+	return text
 }
 
 // afterText is the place after the text that begins at i. One that does not end goes to the end of q.

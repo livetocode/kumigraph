@@ -748,3 +748,21 @@ func TestRequestID(t *testing.T) {
 		t.Errorf("log: %s", l)
 	}
 }
+
+// A database, or a proxy before it, may give a name of its own to the request: the client gets the one of the log.
+func TestRequestIDOfTheDatabase(t *testing.T) {
+	base := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(logs.Header, "of-the-database")
+		w.Header().Set("X-Other", "stays")
+	}))
+	defer base.Close()
+	u, err := url.Parse(base.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Relay{Bases: map[string]*url.URL{"a": u}, client: http.DefaultClient}
+	a, err := r.send(t.Context(), "a", &Entry{Path: "/", Header: http.Header{}}, 0)
+	if err != nil || a.header.Get(logs.Header) != "" || a.header.Get("X-Other") != "stays" {
+		t.Error(a, err)
+	}
+}

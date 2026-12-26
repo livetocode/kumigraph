@@ -142,6 +142,7 @@ func (a *Admin) startExport(ctx context.Context, in map[string]any) (any, error)
 		if rules, err = anonymize.Read([]byte(text)); err != nil {
 			return nil, err
 		}
+		rules.Secret = a.AnonymizeKey
 	}
 	if dir == "" {
 		dir = a.ExportDir

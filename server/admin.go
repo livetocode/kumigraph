@@ -41,6 +41,8 @@ type Admin struct {
 
 	// ExportDir is where the exports go, unless the request gives another place.
 	ExportDir string
+	// AnonymizeKey is the Secret of the rules of an export, if any.
+	AnonymizeKey string
 
 	schema    schema.Schema
 	started   time.Time

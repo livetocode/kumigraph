@@ -25,6 +25,8 @@ type Report struct {
 	Triples int
 	Nodes   map[string]int // by type
 	Notes   map[string]int // what was left out or changed
+	Kept    int            // nodes made in the old database
+	lastUID int64          // of the export
 }
 
 func (r *Report) note(format string, args ...any) { r.Notes[fmt.Sprintf(format, args...)]++ }
@@ -70,9 +72,21 @@ func (t *triples) add(uid int64, value []byte) {
 }
 
 // drain gives each triple once, and frees the memory on the way. f must not keep value.
-func (t *triples) drain(f func(uid int64, value []byte) error) error {
+func (t *triples) drain(f func(uid int64, value []byte) error) error { return t.read(true, f) }
+
+// each is drain for triples that somebody needs again. t may be nil.
+func (t *triples) each(f func(uid int64, value []byte) error) error {
+	if t == nil {
+		return nil
+	}
+	return t.read(false, f)
+}
+
+func (t *triples) read(free bool, f func(uid int64, value []byte) error) error {
 	for i, b := range t.blocks {
-		t.blocks[i] = nil
+		if free {
+			t.blocks[i] = nil
+		}
 		for len(b) > 0 {
 			uid, n := binary.Varint(b)
 			size, m := binary.Uvarint(b[n:])
@@ -87,18 +101,20 @@ func (t *triples) drain(f func(uid int64, value []byte) error) error {
 }
 
 // Load fills an empty database from the RDF export of Dgraph, and keeps the uids. The values are held in
-// memory until they are copied.
-func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
+// memory until they are copied. From old, if any, it adds the nodes that were made there since its own import.
+func (s *Store) Load(ctx context.Context, in io.Reader, old *Store) (*Report, error) {
 	r := &Report{Nodes: map[string]int{}, Notes: map[string]int{}}
 	data, err := readTriples(in, r)
 	if err != nil {
 		return nil, err
 	}
-
-	byName := map[string]*model.Type{}
-	for _, t := range s.Model.Types {
-		byName[t.DgraphName] = t
+	if old != nil {
+		if err := s.addMade(ctx, data, old, r); err != nil {
+			return nil, err
+		}
 	}
+
+	byName := s.typeNames()
 	tables, places := map[string]*table{}, map[int64]place{}
 	types := data["dgraph.type"]
 	if types == nil { // an export of an empty database
@@ -200,7 +216,24 @@ func (s *Store) Load(ctx context.Context, in io.Reader) (*Report, error) {
 	for _, tb := range tables {
 		tb.unique(r)
 	}
-	return r, s.copyAll(ctx, tables, pairs, maxUID)
+	if err := s.copyAll(ctx, tables, pairs, maxUID); err != nil {
+		return r, err
+	}
+	return r, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, importTable); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO kumigraph.import (last_uid) VALUES ($1)", r.lastUID)
+		return err
+	})
+}
+
+func (s *Store) typeNames() map[string]*model.Type {
+	byName := map[string]*model.Type{}
+	for _, t := range s.Model.Types {
+		byName[t.DgraphName] = t
+	}
+	return byName
 }
 
 func member(t, m *model.Type) bool {
@@ -279,6 +312,7 @@ func readTriples(in io.Reader, r *Report) (map[string]*triples, error) {
 		}
 		t.add(uid, v)
 		r.Triples++
+		r.lastUID = max(r.lastUID, uid)
 	}
 }
 

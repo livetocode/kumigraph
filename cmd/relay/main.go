@@ -30,11 +30,14 @@ func main() {
 	workers := flag.Int("workers", 8, "writes at once on the other database")
 	timeout := flag.Duration("timeout", 2*time.Minute, "how long a database may take to answer")
 	maxBody := flag.Int64("max-body", 64, "size of the largest request, in MB")
-	token := flag.String("admin-token", os.Getenv("KUMIGRAPH_ADMIN_TOKEN"), "token of the administration of both databases, that /relay/... wants too, in the header X-Dgraph-AuthToken")
+	token := flag.String("admin-token", "", "token of the administration of both databases, that /relay/... wants too, in the header X-Dgraph-AuthToken, or KUMIGRAPH_ADMIN_TOKEN in the environment")
 	whitelist := flag.String("whitelist", "", "addresses and networks that may use /relay/..., separated by commas; this machine always may")
 	start := logs.Flags()
 	flag.Parse()
 	start()
+	if *token == "" { // not as the default of the option: the help shows it
+		*token = os.Getenv("KUMIGRAPH_ADMIN_TOKEN")
+	}
 
 	bases := map[string]*url.URL{}
 	for name, text := range map[string]string{"dgraph": *dgraph, "kumigraph": *kumigraph} {

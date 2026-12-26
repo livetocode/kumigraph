@@ -26,8 +26,10 @@ func TestQuery(t *testing.T) {
 			t.Errorf("%s\ngives %s\nwant  %s", q, got, want)
 		}
 	}
-	if got := Query("{" + strings.Repeat(" a", 1<<20)); len(got) > longest+10 {
-		t.Errorf("%d bytes", len(got))
+	for _, q := range []string{"{" + strings.Repeat(" a", 1<<20), "{ " + strings.Repeat("a", 1<<20) + ": b }", "{" + strings.Repeat(" a", longest/2-5) + strings.Repeat("b", 1<<20)} { // many names, and a long one
+		if got := Query(q); len(got) > longest+10 {
+			t.Errorf("%d bytes", len(got))
+		}
 	}
 }
 

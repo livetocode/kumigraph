@@ -42,7 +42,13 @@ type Rules struct {
 	Drop    map[string][]string `yaml:"drop"`
 	// Keys are names of JSON: in the masked texts, their values are replaced, wherever they are.
 	Keys []string `yaml:"keys"`
+	// Secret makes the pseudonyms the same in all the exports that have it. Without it, each export has its own. It is not in
+	// the file: whoever has it can find a value again by trying names.
+	Secret string `yaml:"-"`
 }
+
+// MinSecret is the least length of Rules.Secret.
+const MinSecret = 32
 
 // Read reads the rules in YAML.
 func Read(text []byte) (*Rules, error) {
@@ -66,8 +72,8 @@ type Plan struct {
 	Mails map[string]int
 }
 
-// Plan checks the rules against the schema, and reports all the problems at once. The key of the pseudonyms is random
-// and never leaves the plan: nobody can find a value again by trying names.
+// Plan checks the rules against the schema, and reports all the problems at once. Without a Secret, the key of the
+// pseudonyms is random and never leaves the plan: nobody can find a value again by trying names.
 func (r *Rules) Plan(m *model.Model) (*Plan, error) {
 	p := &Plan{fields: map[*model.Field]Action{}, types: map[*model.Type]bool{}, key: make([]byte, 32), keys: r.Keys, unseen: map[string]bool{}, Mails: map[string]int{}}
 	for _, k := range r.Keys {
@@ -75,6 +81,12 @@ func (r *Rules) Plan(m *model.Model) (*Plan, error) {
 	}
 	_, _ = rand.Read(p.key) // it never fails
 	var errs []error
+	if r.Secret != "" {
+		p.key = []byte(r.Secret)
+		if len(r.Secret) < MinSecret {
+			errs = append(errs, fmt.Errorf("the key of the pseudonyms has less than %d characters", MinSecret))
+		}
+	}
 	for _, rule := range []struct {
 		action Action
 		fields map[string][]string

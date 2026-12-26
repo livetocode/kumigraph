@@ -43,6 +43,13 @@ export:
   enabled: false
   schedule: "0 3 * * *"
   existingClaim: ""  # required for enabled and for admin
+  # For a development database: the scheduled export leaves out or changes the values as these rules say. See docs/OPERATIONS.md.
+  anonymize:
+    rules: ""  # the text of the file of rules (--set-file export.anonymize.rules=rules.yaml); without it, the real values
+    # A secret with a key of 32 characters or more: the same value gets the same pseudonym in each export, also in those of
+    # the mutation export. Without it, each export has its own pseudonyms.
+    existingSecret: ""
+    key: key
   # Gives the volume to the servers too, for the mutation export of /admin. They all mount it: with several of them, or to
   # share it with the schedule, it has to be ReadWriteMany. Without it, the mutation answers that it has nowhere to write.
   admin: false

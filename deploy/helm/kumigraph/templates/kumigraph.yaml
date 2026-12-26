@@ -53,6 +53,7 @@ spec:
           env:
             {{- include "kumigraph.database" . | nindent 12 }}
             {{- include "kumigraph.token" . | nindent 12 }}
+            {{- if .Values.export.admin }}{{ include "kumigraph.pseudonyms" . | nindent 12 }}{{ end }}
           ports:
             - {name: http, containerPort: 8080}
           # The first start may have tables to change. PostgreSQL being away must not start the program again.
