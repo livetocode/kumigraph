@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -191,7 +191,7 @@ func (r *Relay) control(w http.ResponseWriter, req *http.Request) {
 		refuse(w, http.StatusConflict, err.Error())
 		return
 	}
-	log.Printf("%s, asked by %s", strings.TrimSpace(action+" "+req.URL.Query().Get("to")), req.RemoteAddr)
+	slog.InfoContext(req.Context(), "administration", "action", strings.TrimSpace(action+" "+req.URL.Query().Get("to")), "client", req.RemoteAddr)
 	s, err := all()
 	if err != nil {
 		refuse(w, http.StatusInternalServerError, err.Error())

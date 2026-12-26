@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -176,12 +176,13 @@ func (a *Admin) startExport(ctx context.Context, in map[string]any) (any, error)
 
 // runExport does the export of a task, and keeps its state in the database.
 func (a *Admin) runExport(id int64, dir, format string, rules *anonymize.Rules) error {
+	task := fmt.Sprintf("%#x", id)
 	set := func(status, result string) {
 		// also when the server stops: the others must know that it did not end
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(a.life), postgres.TaskBeat)
 		defer cancel()
 		if err := a.Store.SetTask(ctx, id, status, result); err != nil {
-			log.Printf("export %#x: its state %s is not saved: %v", id, status, err)
+			slog.Error("the state of an export is not saved", "task", task, "state", status, "error", err)
 		}
 	}
 	dir, err := filepath.Abs(dir) // for the servers that share the directory
@@ -196,7 +197,7 @@ func (a *Admin) runExport(id int64, dir, format string, rules *anonymize.Rules) 
 		var err error
 		name, r, err = a.Export(a.life, dir, format, rules)
 		if err == nil {
-			log.Printf("export %#x: %s", id, Describe(name, r, start))
+			slog.Info("export done: "+Describe(name, r, start), "task", task)
 		}
 		ended <- err
 	}()
@@ -208,7 +209,7 @@ func (a *Admin) runExport(id int64, dir, format string, rules *anonymize.Rules) 
 			set(postgres.TaskRunning, "")
 		case err := <-ended:
 			if err != nil {
-				log.Printf("export %#x: %v", id, err)
+				slog.Error("the export failed", "task", task, "error", err)
 				set(postgres.TaskFailed, "")
 				return err
 			}

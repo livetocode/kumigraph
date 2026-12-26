@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -464,7 +464,7 @@ func (s *Store) CreateIndexes(ctx context.Context) error {
 	for i, index := range indexes {
 		g.Go(func() error {
 			if _, err := s.Pool.Exec(ctx, index.SQL); index.Optional && tooLongFor(err) {
-				log.Printf("no index %s: %s", index.Name, err)
+				slog.Warn("no index: a text is too long for it", "index", index.Name, "error", err)
 			} else if err != nil {
 				errs[i] = fmt.Errorf("%s: %w", index.SQL, err)
 			}

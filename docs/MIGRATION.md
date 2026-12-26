@@ -78,7 +78,7 @@ A write made during the export is in the export and in the queue. Doing it again
 ### Watch the differences
 
 - `/dashboard` of the relay, or `GET /relay/status`: which database is active, the length of the queue, the problems.
-- `GET /relay/problems`: the last 1,000 problems, with their request. **It holds real values.**
+- `GET /relay/problems`: the last 1,000 problems, with their request, and its `request_id` in the logs. **It holds real values.**
 - `GET /metrics`, with the Grafana dashboard `deploy/grafana/relay.json`.
 
 | Problem | Meaning |

@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"runtime/debug"
@@ -70,7 +70,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if explain != "" {
 		resp.Extensions = &schema.Extensions{Explain: s.explain(ctx, rec, took, explain == "analyze")}
 	}
-	s.metrics.finish(rec, took, int64(resp.Data.Len()), len(resp.Errors) > 0, s.Slow)
+	s.metrics.finish(ctx, rec, took, resp, s.Slow)
 	send(w, r, resp)
 }
 
@@ -104,16 +104,16 @@ func send(w http.ResponseWriter, r *http.Request, resp *schema.Response) {
 }
 
 // trap is for defer: a panic becomes an answer.
-func trap(resp **schema.Response) {
+func trap(ctx context.Context, resp **schema.Response) {
 	if p := recover(); p != nil {
-		log.Printf("panic: %v\n%s", p, debug.Stack())
+		slog.ErrorContext(ctx, "panic", "error", fmt.Sprint(p), "stack", string(debug.Stack()))
 		*resp = schema.ErrorResponse(errors.New("Internal Server Error - a panic was trapped.  " +
 			"This indicates a bug in the GraphQL server.  A stack trace was logged."))
 	}
 }
 
 func (s *Server) respond(r *http.Request, do func(context.Context, *schema.Request) *schema.Response) (resp *schema.Response) {
-	defer trap(&resp)
+	defer trap(r.Context(), &resp)
 	req, err := ReadRequest(r, s.MaxBody)
 	if err == nil {
 		err = s.persisted.Find(req)

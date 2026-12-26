@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -228,7 +228,7 @@ func (s *Store) makeRoom(ctx context.Context, long *longText) error {
 		if !i.Optional || !long.columns[[2]string{i.Table, i.Column}] || strings.Contains(i.SQL, "hash") || strings.Contains(i.SQL, "trgm") {
 			continue
 		}
-		log.Printf("dropping the index %s: %v", i.Name, long)
+		slog.WarnContext(ctx, "dropping an index: a text is too long for it", "index", i.Name, "error", long)
 		if _, err := s.Pool.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+quote(i.Name)); err != nil {
 			return err
 		}

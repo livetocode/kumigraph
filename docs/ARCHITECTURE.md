@@ -70,6 +70,7 @@ These loops use at most half of the connections to PostgreSQL. A client that is 
 | `server` | HTTP, administration, metrics, explain, OpenAPI | new |
 | `anonymize` | The rules that leave out or replace values in an export | new |
 | `relay` | Double writes and comparison during a migration | new |
+| `internal/logs` | The log: its format, the names of the requests, what is left out | new |
 | `internal/dashboard` | The page of `/dashboard` | new |
 | `cmd/kumigraph`, `cmd/relay`, `cmd/record` | The three programs | new |
 

@@ -23,6 +23,10 @@ schema: ""
 replicas: 2
 # all: every index of @search, like Dgraph. useful: only the ones that are worth it.
 indexes: all
+# Of the servers, of the relay and of the exports. format: json or text; level: debug, info, warn or error.
+log:
+  format: json
+  level: info
 # Other options, see kumigraph -help. For example: ["-timeout", "30s", "-max-answer", "64"]
 extraArgs: []
 

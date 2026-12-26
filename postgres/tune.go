@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -105,7 +105,7 @@ func (s *Store) TuneTo(ctx context.Context, l *Layout, progress func(left []Inde
 		if _, err := conn.Exec(ctx, strings.Replace(i.SQL, "INDEX ", "INDEX CONCURRENTLY ", 1)); err != nil {
 			_ = drop(last, i) // a failed build leaves an index that is not valid
 			if i.Optional && tooLongFor(err) {
-				log.Printf("no index %s: %s", i.Name, err)
+				slog.WarnContext(ctx, "no index: a text is too long for it", "index", i.Name, "error", err)
 				continue
 			}
 			return t, fmt.Errorf("%s: %w", i.Name, err)

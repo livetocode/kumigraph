@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -10,7 +10,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/postgres"
+	"github.com/livetocode/kumigraph/schema"
 )
 
 // metrics are what Prometheus reads in /metrics.
@@ -92,13 +94,18 @@ func recordOf(ctx context.Context) *record {
 	return &record{} // nobody reads it
 }
 
-func (m *metrics) finish(r *record, took time.Duration, bytes int64, failed bool, slow time.Duration) {
+func (m *metrics) finish(ctx context.Context, r *record, took time.Duration, resp *schema.Response, slow time.Duration) {
+	bytes, failed := resp.Data.Len(), len(resp.Errors) > 0
 	statements, count, sqlTime := r.trace.Statements()
 	m.requests.WithLabelValues(r.kind, result(failed)).Inc()
 	m.durations.WithLabelValues(r.kind).Observe(took.Seconds())
 	m.bytes.Add(float64(bytes))
 	m.statements.Add(float64(count))
 	m.sqlTime.Add(sqlTime.Seconds())
+	if failed {
+		slog.DebugContext(ctx, "request with an error", "kind", r.kind, "operations", strings.Join(r.fields, " "), "duration", logs.Seconds(took),
+			"error", resp.Errors.Error())
+	}
 	if slow <= 0 || took < slow {
 		return
 	}
@@ -109,18 +116,10 @@ func (m *metrics) finish(r *record, took time.Duration, bytes int64, failed bool
 			longest = s
 		}
 	}
-	// neither the variables nor the values of the SQL: they are the data of the users
-	log.Printf("slow %s: %.3f s, %d SQL statements in %.3f s, %d bytes, %s\n  GraphQL: %s\n  SQL of %.3f s: %s", r.kind, took.Seconds(), count,
-		sqlTime.Seconds(), bytes, strings.Join(r.fields, " "), oneLine(r.query), longest.Time.Seconds(), oneLine(longest.SQL))
-}
-
-func oneLine(text string) string {
-	const longest = 4000
-	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > longest {
-		return strings.ToValidUTF8(text[:longest], "") + "..."
-	}
-	return text
+	// neither the variables, nor the texts and numbers of the GraphQL, nor the values of the SQL: they are the data of the users
+	slog.WarnContext(ctx, "slow request", "kind", r.kind, "operations", strings.Join(r.fields, " "), "duration", logs.Seconds(took),
+		"statements", count, "sql_duration", logs.Seconds(sqlTime), "bytes", bytes, "graphql", logs.Query(r.query),
+		"longest_duration", logs.Seconds(longest.Time), "longest_sql", logs.OneLine(longest.SQL))
 }
 
 // database reads the state of the server and of PostgreSQL when Prometheus asks.

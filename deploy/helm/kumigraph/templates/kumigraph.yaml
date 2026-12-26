@@ -35,6 +35,8 @@ spec:
           {{- include "kumigraph.image" . | nindent 10 }}
           args:
             - -addr=:8080
+            - -log-format={{ .Values.log.format }}
+            - -log-level={{ .Values.log.level }}
             - -indexes={{ .Values.indexes }}
             {{- with .Values.whitelist }}
             - {{ printf "-whitelist=%s" . | quote }}

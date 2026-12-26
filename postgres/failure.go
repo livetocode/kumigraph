@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -55,7 +55,7 @@ func explained(err error, safe bool) error {
 		return err
 	}
 	if now, last := time.Now().Unix(), lastLog.Load(); now != last && lastLog.CompareAndSwap(last, now) { // once a second is enough
-		log.Printf("%v: %v", err, errors.Unwrap(err))
+		slog.Error("PostgreSQL is not available", "error", errors.Unwrap(err))
 	}
 	return err
 }

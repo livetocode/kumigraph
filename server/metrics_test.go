@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -15,7 +16,9 @@ func TestMetrics(t *testing.T) {
 	a := admin(t, `type A { name: String! @id n: Int @search }`)
 	a.Slow = time.Nanosecond
 	var logged bytes.Buffer
-	log.SetOutput(&logged)
+	log.SetOutput(&logged) // where slog writes by default
+	slog.SetLogLoggerLevel(slog.LevelDebug)
+	defer slog.SetLogLoggerLevel(slog.LevelInfo)
 	defer log.SetOutput(os.Stderr)
 	post := func(q string) { call{method: "POST", path: "/graphql", body: q}.do(t, a) }
 	post(`mutation { addA(input: [{name: "hidden-in-sql"}]) { numUids } }`)
@@ -37,7 +40,21 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("no %s", want)
 		}
 	}
-	if l := logged.String(); !strings.Contains(l, "slow mutation") || !strings.Contains(l, " s: BEGIN; SELECT") && !strings.Contains(l, " s: SELECT") || !strings.Contains(l, "queryA aggregateA aggregateA") {
+	var slow []string
+	for _, line := range strings.Split(logged.String(), "\n") {
+		if strings.Contains(line, "slow request") {
+			slow = append(slow, line)
+			if strings.Contains(line, "hidden-in-sql") {
+				t.Errorf("the log has a value: %s", line)
+			}
+		}
+	}
+	for i, want := range []string{"kind=mutation operations=addA ", `operations="queryA aggregateA aggregateA"`, "kind=invalid", `graphql="mutation { addA(input: [{name: …}]) { numUids } }"`} {
+		if len(slow) != 4 || !strings.Contains(slow[i], want) || i == 0 && !strings.Contains(slow[i], "SELECT") {
+			t.Errorf("no %s in %q", want, slow)
+		}
+	}
+	if l := logged.String(); strings.Count(l, "DEBUG request with an error") != 2 || !strings.Contains(l, `Cannot query field`) {
 		t.Errorf("log: %s", l)
 	}
 	a.Store.Pool.Close()

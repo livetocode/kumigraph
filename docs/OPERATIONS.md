@@ -10,8 +10,8 @@ Installing, watching, saving and changing a Kumigraph in production.
 The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64. It is about 20 MB, without a shell and without rights. It holds three programs: `kumigraph`, which it starts, `relay` and `record`.
 
 ```bash
-docker run --rm livetocode/kumigraph:0.3.0 -help
-docker run --rm --entrypoint /relay livetocode/kumigraph:0.3.0 -help
+docker run --rm livetocode/kumigraph:0.4.0 -help
+docker run --rm --entrypoint /relay livetocode/kumigraph:0.4.0 -help
 ```
 
 In production, name an exact version: `latest` and `0.2` move with the releases. The chart uses the version that it was made for.
@@ -54,6 +54,7 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 | `-whitelist` | this machine | The addresses that may administer |
 | `-timeout` | 1 min | Time of a request |
 | `-slow` | 1 s | Over this time, a request goes to the log |
+| `-log-format`, `-log-level` | `text`, `info` | See [Logs](#logs). The relay has them too |
 | `-max-body` | 64 MB | Size of a request |
 | `-max-answer` | a 16th of the memory, 16 to 128 MB | Size of an answer; all of them together take twice that |
 | `-max-nodes` | 1 million | Nodes that a query could give below one object, estimated |
@@ -95,9 +96,23 @@ The proxies in front must let WebSockets through, and keep a connection that is 
 
 **Probes.** `/health?live` only says that the program runs: use it for liveness. `/health` also asks PostgreSQL: use it for readiness. The chart does. A liveness probe that depends on the database would restart every server when the database is the one in trouble.
 
+## Logs
+
+One line for each event that is out of the ordinary, on the standard error. A normal request leaves no trace: the metrics count it, and the proxy in front can log it.
+
+```json
+{"time":"2026-12-26T18:02:11.482Z","level":"WARN","msg":"slow request","kind":"query","operations":"queryBook","duration":1.204,"statements":1,"sql_duration":1.198,"bytes":48210,"graphql":"query { queryBook(filter: { title: { eq: … } }, first: 100) { title } }","longest_duration":1.198,"longest_sql":"SELECT ...","request_id":"7QK2..."}
+```
+
+- `-log-format json` is for Loki, Elastic and the like; the chart uses it. The default, `text`, is for people. Durations are in seconds.
+- `-log-level`: `error` is something to repair, `warn` something to look at (a slow request, a refused administrator, a problem of the relay), `info` the life of the server (start, new schema, export). `debug` adds each request that fails.
+- **`request_id`** is the header `X-Request-Id` of the request, or a new name. The answer has the same header, so a client can give it to you. The relay sends it to both databases, and keeps it with its problems.
+- **The data of the users is left out**: a slow request is written without its variables, and with `…` for the texts and numbers of its GraphQL. `true`, `false` and the values of an `enum` stay: they are words of the schema. To hide them too, send them as variables. The relay writes the kind of a problem; what differs is in `/relay/problems`.
+  Two exceptions: `debug` writes the errors, which may quote a value, and a panic writes its message.
+
 ## Diagnose
 
-**A slow request** is in the log, with its GraphQL and its longest SQL, and without its variables. To see how PostgreSQL runs it:
+**A slow request** is in the log, with its GraphQL and its longest SQL, and [without the data of the users](#logs). To see how PostgreSQL runs it:
 
 ```bash
 curl -s localhost:8080/graphql -H 'X-Kumigraph-Explain: analyze' -H "X-Dgraph-AuthToken: $TOKEN" \

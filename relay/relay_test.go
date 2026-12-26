@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/testdb"
 	"github.com/livetocode/kumigraph/server"
 )
@@ -712,4 +715,36 @@ func TestSubscriptions(t *testing.T) {
 	hear(`{"data":{"queryC":[{"code":"x"}]}}`)
 	post(t, f.b.URL+"/graphql", `mutation { addC(input: [{code: "y"}]) { numUids } }`)
 	hear(`{"code":"y"}`)
+}
+
+// The same name follows a request in the answer, in both databases and in the problem; the log has no value.
+func TestRequestID(t *testing.T) {
+	f := start(t)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	post(t, f.b.URL+"/graphql", `mutation { addA(input: [{code: "secret", n: 7}]) { numUids } }`) // only there
+	h := logs.Named(f.r)
+	r := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`mutation { addA(input: [{code: "secret"}]) { numUids } }`))
+	r.Header.Set("Content-Type", "application/graphql")
+	r.Header.Set(logs.Header, "my-name")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if got := w.Header().Values(logs.Header); len(got) != 1 || got[0] != "my-name" {
+		t.Error(got)
+	}
+	f.settle(t)
+	l := f.problems(t)
+	if len(l) == 0 || slices.ContainsFunc(l, func(p Problem) bool { return p.RequestID != "my-name" || !strings.Contains(p.Detail, "secret") }) {
+		t.Errorf("%+v", l)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil)) // through the proxy
+	if got := w.Header().Values(logs.Header); len(got) != 1 || got[0] == "" {
+		t.Error(got)
+	}
+	log.SetOutput(os.Stderr) // the relay goes on
+	if l := logged.String(); !strings.Contains(l, "a problem") || strings.Contains(l, "secret") {
+		t.Errorf("log: %s", l)
+	}
 }

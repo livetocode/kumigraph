@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -26,6 +26,7 @@ import (
 	"github.com/dgraph-io/gqlparser/v2/ast"
 	"github.com/dgraph-io/gqlparser/v2/parser"
 
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/schema"
 	"github.com/livetocode/kumigraph/server"
 )
@@ -140,9 +141,13 @@ func proxy(name string, target *url.URL, transport http.RoundTripper) *httputil.
 				}
 			}
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del(logs.Header) // the relay already gave it
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if !errors.Is(err, r.Context().Err()) {
-				log.Printf("%s: %s %s: %v", name, r.Method, r.URL.Path, err)
+				slog.ErrorContext(r.Context(), "no answer", "database", name, "method", r.Method, "path", r.URL.Path, "error", err)
 			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
@@ -326,7 +331,7 @@ func (r *Relay) write(w http.ResponseWriter, req *http.Request, e *Entry) {
 	wait()
 	if err := r.queue.intend(e); err != nil {
 		// without it, the other database could miss the write and nobody would know
-		log.Printf("the queue cannot be written: %v", err)
+		slog.ErrorContext(req.Context(), "the queue cannot be written", "error", err)
 		refuse(w, http.StatusServiceUnavailable, "the relay cannot write its queue: nothing was done")
 		return
 	}
@@ -367,12 +372,12 @@ func (r *Relay) write(w http.ResponseWriter, req *http.Request, e *Entry) {
 		r.wake()
 	} else {
 		if bad := r.queue.forget(e); bad != nil {
-			log.Printf("the queue cannot be written: %v", bad)
+			slog.ErrorContext(req.Context(), "the queue cannot be written", "error", bad)
 		}
 		r.count(e, -1)
 	}
 	if err != nil {
-		log.Printf("%s: %v", active, err)
+		slog.ErrorContext(req.Context(), "no answer", "database", active, "path", e.Path, "error", err)
 		refuse(w, http.StatusBadGateway, active+" does not answer")
 		return
 	}
@@ -395,7 +400,7 @@ func notSent(err error) bool {
 // commitLater tries again until the disk takes e. If the relay stops, the intention in the file has it done at the next start.
 func (r *Relay) commitLater(ctx context.Context, e *Entry, err error) {
 	for ; err != nil; err = r.queue.commit(e) {
-		log.Printf("the queue cannot be written, a write waits for it: %v", err)
+		slog.Error("the queue cannot be written, a write waits for it", "error", err)
 		select {
 		case <-ctx.Done():
 			return
@@ -443,7 +448,7 @@ func (r *Relay) send(ctx context.Context, base string, e *Entry, most int64) (*r
 
 const maxShown = 20000 // bytes of a request, in a problem
 
-func (r *Relay) report(kind, detail string, e *Entry) {
+func (r *Relay) report(ctx context.Context, kind, detail string, e *Entry) {
 	p := Problem{Time: time.Now(), Kind: kind, Detail: detail}
 	if e != nil {
 		body := e.Body
@@ -454,9 +459,15 @@ func (r *Relay) report(kind, detail string, e *Entry) {
 		}
 		p.Query = string(body[:min(len(body), maxShown)])
 	}
-	log.Printf("%s: %s", kind, detail)
+	if e != nil {
+		p.RequestID = e.Header.Get(logs.Header)
+		ctx = logs.With(ctx, p.RequestID)
+	}
+	// the detail may hold the values of the users
+	slog.WarnContext(ctx, "a problem: see /relay/problems", "kind", kind)
+	slog.DebugContext(ctx, "the problem", "kind", kind, "detail", detail)
 	if err := r.queue.report(p); err != nil {
-		log.Printf("the problems cannot be written: %v", err)
+		slog.ErrorContext(ctx, "the problems cannot be written", "error", err)
 	}
 }
 
@@ -493,7 +504,7 @@ func (r *Relay) copyWrites(ctx context.Context) {
 			}
 			mu.Unlock()
 			if err != nil {
-				log.Printf("the queue cannot be read: %v", err)
+				slog.Error("the queue cannot be read", "error", err)
 			}
 		}
 		started = started || !paused
@@ -592,9 +603,9 @@ func (r *Relay) setReachable(ok bool, name string, err error) {
 	r.reachable = ok
 	r.mu.Unlock()
 	if changed && !ok {
-		log.Printf("%s does not take the writes, they stay in the queue: %v", name, err)
+		slog.Warn("a database does not take the writes, they stay in the queue", "database", name, "error", err)
 	} else if changed {
-		log.Printf("%s takes the writes again", name)
+		slog.Info("a database takes the writes again", "database", name)
 	}
 }
 
@@ -624,10 +635,10 @@ func (r *Relay) finish(ctx context.Context, e *Entry, a *answer) {
 		}
 	}
 	if detail != "" { // before the write leaves the queue: a stop in between must not hide it
-		r.report(result, detail, e)
+		r.report(ctx, result, detail, e)
 	}
 	if err := r.queue.done(e); err != nil {
-		log.Printf("the queue cannot be written: %v", err)
+		slog.Error("the queue cannot be written", "error", err)
 	}
 	r.count(e, -1)
 	r.metrics.applied.WithLabelValues(result).Inc()
@@ -686,7 +697,7 @@ func (r *Relay) verify(ctx context.Context, e *Entry) (result string) {
 		}
 		if kind != "same" {
 			if !r.suspect(n, e) {
-				r.report("different", fmt.Sprintf("%s %s differs, and so do %d other nodes that wait to be read again: this one is not", n.Type, n.Value, maxSuspects), e)
+				r.report(ctx, "different", fmt.Sprintf("%s %s differs, and so do %d other nodes that wait to be read again: this one is not", n.Type, n.Value, maxSuspects), e)
 				return "different"
 			}
 			result = "suspect"
@@ -721,7 +732,7 @@ func (r *Relay) suspect(n Node, e *Entry) bool {
 	r.mu.Unlock()
 	if !known && room {
 		if err := r.queue.suspect(n, short); err != nil {
-			log.Printf("%s %s is forgotten if the relay stops before it is read again: %v", n.Type, n.Value, err)
+			slog.Error("a node to read again is forgotten if the relay stops before", "type", n.Type, "error", err)
 		}
 	}
 	return known || room
@@ -761,7 +772,7 @@ func (r *Relay) judge(ctx context.Context) int {
 		case !ok || result == "same":
 		case result == "different" && (calm || s.tries >= maxTries):
 			r.metrics.applied.WithLabelValues("different").Inc()
-			r.report("different", where, s.entry)
+			r.report(ctx, "different", where, s.entry)
 		default:
 			left++
 			continue
@@ -770,7 +781,7 @@ func (r *Relay) judge(ctx context.Context) int {
 		delete(r.suspects, n)
 		r.mu.Unlock()
 		if err := r.queue.clear(n); err != nil {
-			log.Printf("%s %s will be read again when the relay starts: %v", n.Type, n.Value, err)
+			slog.Error("a node will be read again when the relay starts", "type", n.Type, "error", err)
 		}
 	}
 	return left
@@ -896,7 +907,7 @@ func (r *Relay) compareLater(e *Entry) {
 		}
 		r.metrics.compared.WithLabelValues(kind).Inc()
 		if kind == "different" {
-			r.report("answer", where, e)
+			r.report(r.life, "answer", where, e)
 		}
 	})
 }
@@ -1014,10 +1025,10 @@ func (r *Relay) readSchema(ctx context.Context) {
 	}
 	s, err := server.New(input)
 	if err != nil {
-		log.Printf("the relay does not understand the schema, so the writes go one by one and are not checked: %v", err)
+		slog.WarnContext(ctx, "the relay does not understand the schema, so the writes go one by one and are not checked", "error", err)
 		s = nil
 	} else if l := uids(s.Store.Model); len(l) > 0 {
-		log.Printf("WARNING: %d fields of type ID, like %s: each database gives its own ids, so a client that keeps them cannot change of database", len(l), l[0])
+		slog.WarnContext(ctx, "fields of type ID: each database gives its own ids, so a client that keeps them cannot change of database", "fields", len(l), "example", l[0])
 	}
 	r.mu.Lock()
 	r.input, r.compiled = input, s

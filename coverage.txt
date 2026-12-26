@@ -4,6 +4,7 @@ cmd/kumigraph 0
 cmd/record 70
 cmd/relay 0
 internal/x 80
+internal/logs 80
 model 93
 plan 88
 postgres 90

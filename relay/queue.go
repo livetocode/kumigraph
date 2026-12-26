@@ -33,6 +33,8 @@ type Problem struct {
 	Kind   string    `json:"kind"`
 	Detail string    `json:"detail"`
 	Query  string    `json:"query,omitempty"`
+	// RequestID is the name of the request, that the logs have too.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 var (

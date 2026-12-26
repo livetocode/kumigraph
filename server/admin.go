@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/pprof"
@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/livetocode/kumigraph/internal/dashboard"
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/postgres"
 	"github.com/livetocode/kumigraph/schema"
@@ -82,7 +83,7 @@ func ParseAllowed(list string) (allowed []netip.Prefix, err error) {
 	return allowed, nil
 }
 
-// Handler serves GraphQL and the administration.
+// Handler serves GraphQL and the administration, and names each request.
 func (a *Admin) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +117,7 @@ func (a *Admin) Handler() http.Handler {
 			status(w, http.StatusNotImplemented, "ErrorInvalidRequest", "DQL is not supported by Kumigraph: use /graphql")
 		})
 	}
-	return mux
+	return logs.Named(mux)
 }
 
 // status writes an answer that is not GraphQL, like Dgraph does.
@@ -166,7 +167,7 @@ func (a *Admin) guarded(next http.HandlerFunc) http.Handler {
 			return
 		}
 		if err := a.Refuses(r); err != nil {
-			log.Printf("%s refused to %s: %v", r.URL.Path, r.RemoteAddr, err)
+			slog.WarnContext(r.Context(), "refused", "path", r.URL.Path, "client", r.RemoteAddr, "error", err)
 			status(w, http.StatusOK, "ErrorUnauthorized", err.Error()) // 200, like Dgraph: its clients read the errors
 			return
 		}
@@ -238,7 +239,7 @@ func (a *Admin) alter(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusOK, "Error", err.Error())
 		return
 	}
-	log.Printf("the predicate %s was deleted", pred)
+	slog.InfoContext(r.Context(), "a predicate was deleted", "predicate", pred)
 	success(w)
 }
 
@@ -275,7 +276,7 @@ func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
 		ctx, stop := context.WithTimeout(r.Context(), 5*time.Second)
 		defer stop()
 		if err := a.Store.Pool.Ping(ctx); err != nil {
-			log.Printf("PostgreSQL does not answer: %v", err)
+			slog.ErrorContext(r.Context(), "PostgreSQL does not answer", "error", err)
 			http.Error(w, "PostgreSQL does not answer", http.StatusServiceUnavailable)
 			return
 		}

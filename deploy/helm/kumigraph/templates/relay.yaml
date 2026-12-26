@@ -28,6 +28,8 @@ spec:
           command: [/relay]
           args:
             - -addr=:8080
+            - -log-format={{ .Values.log.format }}
+            - -log-level={{ .Values.log.level }}
             - {{ required "relay.dgraph: the address of the Dgraph to replace is required" .Values.relay.dgraph | printf "-dgraph=%s" | quote }}
             - -kumigraph=http://{{ include "kumigraph.name" . }}:{{ .Values.service.port }}
             - -active={{ .Values.relay.active }}

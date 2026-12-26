@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/postgres"
 )
 
@@ -21,7 +22,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.Store.Version > 0 {
 		if given != "" && given != s.input {
-			log.Print("the database keeps another schema than the file, which is ignored: send it to /admin/schema to change it")
+			slog.WarnContext(ctx, "the database keeps another schema than the file, which is ignored: send it to /admin/schema to change it")
 		}
 		s.build(ctx)
 		return nil
@@ -100,12 +101,12 @@ func (s *Server) Update(ctx context.Context, input string) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("schema version %d, in %.1f s", s.Store.Version, time.Since(start).Seconds())
+	slog.InfoContext(ctx, "new schema", "version", s.Store.Version, "duration", logs.Seconds(time.Since(start)))
 	if len(follow) > 0 {
-		log.Printf("fields that moved with their data: %s", strings.Join(follow, ", "))
+		slog.InfoContext(ctx, "fields moved with their data", "fields", strings.Join(follow, " "))
 	}
 	if len(aside) > 0 {
-		log.Printf("not in the schema any more, and set aside: %s", strings.Join(aside, ", "))
+		slog.InfoContext(ctx, "not in the schema any more, and set aside", "fields", strings.Join(aside, " "))
 	}
 	return nil
 }
@@ -152,7 +153,7 @@ func (s *Server) Watch(ctx context.Context) {
 		}
 		err := s.Refresh(ctx)
 		if err != nil && !failed && ctx.Err() == nil {
-			log.Printf("reading the schema: %v", err)
+			slog.ErrorContext(ctx, "the schema cannot be read", "error", err)
 		}
 		failed = err != nil
 	}
@@ -205,7 +206,7 @@ func (s *Server) build(ctx context.Context) {
 			b.mu.Unlock()
 		})
 		if err != nil && ctx.Err() == nil {
-			log.Printf("making the indexes: %v", err)
+			slog.ErrorContext(ctx, "the indexes cannot be made", "error", err)
 		}
 	}()
 }

@@ -20,7 +20,7 @@ spec:
           containers:
             - name: export
               {{- include "kumigraph.image" . | nindent 14 }}
-              args: [-export=/data]
+              args: ["-export=/data", "-log-format={{ .Values.log.format }}", "-log-level={{ .Values.log.level }}"]
               env: {{ include "kumigraph.database" . | nindent 16 }}
               resources: {{ toYaml .Values.resources | nindent 16 }}
               volumeMounts:

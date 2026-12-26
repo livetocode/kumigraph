@@ -7,7 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/livetocode/kumigraph/anonymize"
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/postgres"
 	"github.com/livetocode/kumigraph/server"
@@ -50,7 +51,9 @@ func main() {
 	memory := containerMemory()
 	maxAnswer := flag.Int64("max-answer", max(16, min(128, memory>>20/16)), "size of the largest answer, in MB, 0 for no limit; all the answers of a moment together may take twice that. By default a 16th of the memory of the container, 128 at most")
 	maxNodes := flag.Float64("max-nodes", 1e6, "refuse a query that would give more nodes below one object, as estimated from the sizes of the tables, 0 for no limit")
+	start := logs.Flags()
 	flag.Parse()
+	start()
 	if os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" {
 		// Little memory stays in use between two requests, so the default collects all the time: a quarter of the CPU
 		// of this program. Near the limit, it collects as often as needed.
@@ -59,10 +62,10 @@ func main() {
 	}
 
 	if *indexes != "all" && *indexes != "useful" {
-		log.Fatalf("-indexes is all or useful, not %s", *indexes)
+		logs.Fatal(fmt.Sprintf("-indexes is all or useful, not %s", *indexes))
 	}
 	if *poll < 10*time.Millisecond {
-		log.Fatalf("-poll-interval is too short: %s", *poll)
+		logs.Fatal(fmt.Sprintf("-poll-interval is too short: %s", *poll))
 	}
 	allowed, err := server.ParseAllowed(*whitelist)
 	check(err)
@@ -90,11 +93,11 @@ func main() {
 		check(err)
 		if *export == "" {
 			if len(input) == 0 {
-				log.Fatal("-anonymize needs -export, or -schema to check the rules")
+				logs.Fatal("-anonymize needs -export, or -schema to check the rules")
 			}
 			_, err = rules.Plan(s.Store.Model)
 			check(err)
-			log.Print("the rules cover the schema")
+			slog.Info("the rules cover the schema")
 			return
 		}
 	}
@@ -110,7 +113,7 @@ func main() {
 		start := time.Now()
 		name, r, err := s.Export(ctx, *export, "rdf", rules)
 		check(err)
-		log.Print(server.Describe(name, r, start))
+		slog.Info("export done: " + server.Describe(name, r, start))
 		return
 	}
 	if *recut || *tune {
@@ -118,13 +121,13 @@ func main() {
 	}
 	if *recut {
 		n, err := s.Store.Recut(ctx)
-		log.Printf("%d rows changed", n)
+		slog.Info("cut again", "rows", n)
 		check(err)
 		return
 	}
 	if *tune {
 		t, err := s.Store.Tune(ctx)
-		log.Printf("%d indexes to create, %d to drop", len(t.Create), len(t.Drop))
+		slog.Info("indexes", "to_create", len(t.Create), "to_drop", len(t.Drop))
 		check(err)
 		return
 	}
@@ -147,13 +150,13 @@ func main() {
 	stopped := make(chan struct{})
 	go func() {
 		<-signals.Done()
-		log.Print("stopping, once the requests in progress are answered")
+		slog.Info("stopping, once the requests in progress are answered")
 		end, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		_ = h.Shutdown(end)
 		close(stopped)
 	}()
-	log.Printf("listening on http://%s/graphql", *addr)
+	slog.Info("listening", "address", "http://"+*addr+"/graphql", "version", server.Version)
 	if err := h.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		check(err)
 	}
@@ -173,7 +176,7 @@ func containerMemory() int64 {
 
 func importRDF(ctx context.Context, s *server.Server, input, name string) {
 	if input == "" {
-		log.Fatal("an import needs -schema")
+		logs.Fatal("an import needs -schema")
 	}
 	file, err := os.Open(name)
 	check(err)
@@ -181,7 +184,9 @@ func importRDF(ctx context.Context, s *server.Server, input, name string) {
 	in, err := gzip.NewReader(file)
 	check(err)
 	start := time.Now()
-	step := func(what string) { log.Printf("%6.1f s  %s", time.Since(start).Seconds(), what) }
+	step := func(what string, fields ...any) {
+		slog.Info("import: "+what, append(fields, "duration", logs.Seconds(time.Since(start)))...)
+	}
 	check(s.Store.CreateTables(ctx))
 	r, err := s.Store.Load(ctx, in)
 	if r != nil {
@@ -189,14 +194,14 @@ func importRDF(ctx context.Context, s *server.Server, input, name string) {
 		for _, n := range r.Nodes {
 			nodes += n
 		}
-		step(fmt.Sprintf("%d triples, %d nodes of %d types", r.Triples, nodes, len(r.Nodes)))
+		step("read", "triples", r.Triples, "nodes", nodes, "types", len(r.Nodes))
 		notes := make([]string, 0, len(r.Notes))
 		for n := range r.Notes {
 			notes = append(notes, n)
 		}
 		sort.Strings(notes)
 		for _, n := range notes {
-			log.Printf("%8d x %s", r.Notes[n], n)
+			slog.Warn("import: "+n, "count", r.Notes[n])
 		}
 	}
 	check(err)
@@ -208,6 +213,6 @@ func importRDF(ctx context.Context, s *server.Server, input, name string) {
 
 func check(err error) {
 	if err != nil {
-		log.Fatal(err)
+		logs.Fatal(err.Error())
 	}
 }

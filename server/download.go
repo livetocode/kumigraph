@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,7 +19,7 @@ import (
 // so the errors have their own status, and a program that keeps the answer in a file sees them.
 func (a *Admin) download(w http.ResponseWriter, r *http.Request) {
 	if err := a.Refuses(r); err != nil {
-		log.Printf("%s refused to %s: %v", r.URL.Path, r.RemoteAddr, err)
+		slog.WarnContext(r.Context(), "refused", "path", r.URL.Path, "client", r.RemoteAddr, "error", err)
 		status(w, http.StatusUnauthorized, "ErrorUnauthorized", err.Error())
 		return
 	}
@@ -61,7 +61,7 @@ func (a *Admin) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".tar"))
 	if err := writeTar(&patient{w, http.NewResponseController(w)}, name, files); err != nil {
-		log.Printf("sending export %#x: %v", id, err)
+		slog.ErrorContext(r.Context(), "sending an export", "task", fmt.Sprintf("%#x", id), "error", err)
 		panic(http.ErrAbortHandler) // the client must not take a part for the whole
 	}
 }

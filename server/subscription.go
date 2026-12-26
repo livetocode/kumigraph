@@ -100,7 +100,7 @@ func (s *Server) subscribe(ctx context.Context, req *schema.Request) (*subscribe
 	var f *feed
 	var err error
 	func() {
-		defer trap(&failed)
+		defer trap(ctx, &failed)
 		f, err = s.identify(ctx, req)
 	}()
 	if failed != nil {
@@ -229,12 +229,12 @@ func (s *Server) poll(ctx context.Context, req *schema.Request) (answer []byte, 
 	start := time.Now()
 	var resp *schema.Response
 	func() {
-		defer trap(&resp)
+		defer trap(ctx, &resp)
 		resp = s.Do(postgres.WithTrace(context.WithValue(ctx, recordKey{}, rec), &rec.trace), req)
 	}()
 	rec.kind = "subscription"
 	if !errors.Is(ctx.Err(), context.Canceled) { // the client left
-		s.metrics.finish(rec, time.Since(start), int64(resp.Data.Len()), len(resp.Errors) > 0, s.Slow)
+		s.metrics.finish(ctx, rec, time.Since(start), resp, s.Slow)
 	}
 	data = sha256.Sum256(resp.Data.Bytes())
 	var out bytes.Buffer
