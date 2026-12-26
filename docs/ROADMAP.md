@@ -11,5 +11,6 @@ Ideas, in the order in which they seem useful. All are options: behaving like Dg
 7. **SQL functions as mutations**, once reading has proved itself.
 8. **More in `@auth`**: rules on a field, a log of the writes, quotas.
 9. **Subscriptions that PostgreSQL wakes up**, instead of asking every second, if many different ones become a load.
+10. **An import with bounded memory.** Today it holds all the values, about 1.3 times the size of the uncompressed RDF. Importing one type after the other, with what waits on disk, would let a small container load a large export, and a limit given by an option would be respected instead of the program being killed.
 
 Not planned: DQL, `@custom`, `@lambda`, federation, vector search, sharding, another database than PostgreSQL. A good reason may change that.
