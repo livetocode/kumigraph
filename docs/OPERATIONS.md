@@ -59,7 +59,7 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 | `-max-body` | 64 MB | Size of a request |
 | `-max-answer` | a 16th of the memory, 16 to 128 MB | Size of an answer; all of them together take twice that |
 | `-max-nodes` | 1 million | Nodes that a query could give below one object, estimated |
-| `-poll-interval` | 1 s | How often the query of a subscription is asked again |
+| `-poll-interval` | 1 s | How often each server looks whether something was written, and then asks the queries of its subscriptions again |
 | `-max-subscriptions` | 1000 | Subscriptions at once, and connections for them; 0 for no limit |
 | `-indexes` | `all` | `useful` only makes the indexes that are worth it |
 | `-require-audience` | off | Refuses a token without `aud`, when the schema gives an `Audience`. Turn it on when your identity provider serves several applications |
@@ -92,10 +92,29 @@ Behind a load balancer, each reading may reach another replica: the page then li
 | `kumigraph_schema_version` | it differs between servers for more than a minute |
 | `kumigraph_indexes_to_build` | it stays above 0 |
 
-**Subscriptions.** `kumigraph_subscriptions` counts them, and `kumigraph_subscription_queries` the distinct queries behind them: the second one is the load. `kumigraph_requests_total{kind="subscription"}` counts each time that they are asked.
-The proxies in front must let WebSockets through, and keep a connection that is silent for more than 30 seconds: Kumigraph sends a ping at that interval. When a server stops, its clients connect again to another one.
-
 **Probes.** `/health?live` only says that the program runs: use it for liveness. `/health` also asks PostgreSQL: use it for readiness. The chart does. A liveness probe that depends on the database would restart every server when the database is the one in trouble.
+
+### Subscriptions
+
+Their cost is read queries on PostgreSQL, and **each replica asks its own**. At each `-poll-interval`, one second by default:
+
+1. Each replica that has subscriptions asks PostgreSQL one small question, whatever their number: was anything written since the last time?
+2. If not, it stops there. If so, it asks once each *different* query of its subscriptions. The clients that send the same query with the same token claims and expiry share it.
+
+| 20 different queries, each followed on 3 replicas | Queries a second on PostgreSQL |
+|---|---|
+| Nothing is written | 3 small ones |
+| Something is written every second | 3 small ones, and up to 60 |
+
+So more replicas do not lighten the subscriptions: they multiply their queries. And a page that is the same for everybody costs one query, but one with a rule of `@auth` on the user costs one for each user.
+
+PostgreSQL answers for the whole server, not for one database: **a write in any of its databases counts**, and so does some of its own maintenance. On a PostgreSQL that is shared with busy applications, expect the second line of the table all the time. One of its own gives the full gain.
+
+If they become a load: raise `-poll-interval`, index what they filter on, or give Kumigraph a PostgreSQL of its own.
+
+To follow them: `kumigraph_subscriptions` counts them, and `kumigraph_subscription_queries` the different queries behind them, for each replica: their sum is the most that is asked at each interval. `rate(kumigraph_requests_total{kind="subscription"}[5m])` is what is really asked; far below that sum, the check does its work.
+
+The proxies in front must let WebSockets through, and keep a connection that is silent for more than 30 seconds: Kumigraph sends a ping at that interval. When a server stops, its clients connect again to another one.
 
 ## Logs
 

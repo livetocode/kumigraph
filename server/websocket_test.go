@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/livetocode/kumigraph/postgres"
 	"github.com/livetocode/kumigraph/schema"
@@ -262,6 +265,140 @@ func TestSubscriptionOfAnotherServer(t *testing.T) {
 	c.hear(`next 1 {"data":{"getA":{"v":1}}}`)
 	must(t, other, `mutation { updateA(input: {filter: {n: {eq: "x"}}, set: {v: 2}}) { numUids } }`)
 	c.hear(`next 1 {"data":{"getA":{"v":2}}}`)
+}
+
+// The query is asked again when something was written, when a client comes, and when nobody knows. Otherwise it is not.
+func TestQuietSubscription(t *testing.T) {
+	var state atomic.Value // instead of the one of PostgreSQL, that the other tests change
+	state.Store("1")
+	var checks atomic.Int64
+	s, url := serve(t, watched, func(s *Server) {
+		s.writes = func(context.Context) (string, error) {
+			checks.Add(1)
+			if v := state.Load().(string); v != "" {
+				return v, nil
+			}
+			return "", errors.New("gone")
+		}
+	})
+	asked := func() string { // the queries of the subscriptions, whatever their result
+		all, err := s.metrics.registry.Gather()
+		if err != nil {
+			t.Error(err)
+		}
+		for _, one := range all {
+			if one.GetName() == "kumigraph_requests_total" {
+				return one.String()
+			}
+		}
+		return ""
+	}
+	begin := func(want string) *client {
+		c := dial(t, url, newProtocol)
+		c.say(`{"type":"connection_init"}`)
+		c.hear("connection_ack")
+		c.say(ask1)
+		c.hear(want)
+		return c
+	}
+	quiet := func() {
+		t.Helper()
+		checked, start := checks.Load(), time.Now()
+		until(t, "the queries are asked for nothing", func() bool { // once what is in progress is over
+			before := asked()
+			time.Sleep(10 * s.PollInterval)
+			return asked() == before
+		})
+		// once for all the subscriptions, whatever their number
+		if n := checks.Load() - checked; n < 1 || n > int64(time.Since(start)/s.PollInterval)+1 {
+			t.Fatalf("%d checks in %s", n, time.Since(start))
+		}
+	}
+	first := begin(`next 1 {"data":{"getA":null}}`)
+	many := dial(t, url, newProtocol)
+	many.say(`{"type":"connection_init"}`)
+	many.hear("connection_ack")
+	for i := range 20 { // each one with a query of its own
+		many.say(fmt.Sprintf(`{"id":"%d","type":"subscribe","payload":{"query":"subscription { getA(n: \"other%[1]d\") { v } }"}}`, i))
+		many.hear(fmt.Sprintf(`next %d {"data":{"getA":null}}`, i))
+	}
+	if _, feeds, _ := s.counts(); feeds != 21 {
+		t.Fatalf("%d queries", feeds)
+	}
+	quiet()
+	must(t, s, `mutation { addA(input: [{n: "x", v: 1}]) { numUids } }`)
+	quiet() // the state decides alone
+	// the one that comes has the new data, and the feed asks once more for everybody
+	second := begin(`next 1 {"data":{"getA":{"v":1}}}`)
+	first.hear(`next 1 {"data":{"getA":{"v":1}}}`)
+	quiet()
+	must(t, s, `mutation { updateA(input: {filter: {n: {eq: "x"}}, set: {v: 2}}) { numUids } }`)
+	state.Store("2")
+	first.hear(`next 1 {"data":{"getA":{"v":2}}}`)
+	second.hear(`next 1 {"data":{"getA":{"v":2}}}`)
+	quiet()
+	state.Store("")
+	must(t, s, `mutation { updateA(input: {filter: {n: {eq: "x"}}, set: {v: 3}}) { numUids } }`)
+	first.hear(`next 1 {"data":{"getA":{"v":3}}}`)
+	for range 3 {
+		before := asked()
+		until(t, "the query is not asked without the state", func() bool { return asked() != before })
+	}
+	state.Store("3")
+	for _, c := range []*client{first, second, many} {
+		_ = c.conn.CloseNow()
+	}
+	until(t, "the feeds stay", func() bool { _, feeds, _ := s.counts(); return feeds == 0 })
+	time.Sleep(3 * s.PollInterval)
+	checked := checks.Load()
+	time.Sleep(5 * s.PollInterval)
+	if checks.Load() != checked {
+		t.Error("the writes are checked without subscriptions")
+	}
+	begin(`next 1 {"data":{"getA":{"v":3}}}`)
+	quiet()
+	// a new schema ends the subscriptions, even if this server learns it after it saw the last write
+	third := begin(`next 1 {"data":{"getA":{"v":3}}}`)
+	quiet()
+	if err := s.Update(t.Context(), watched+` type B { n: String! @id }`); err != nil {
+		t.Fatal(err)
+	}
+	third.hear("complete 1")
+}
+
+// A transaction that ends after a later one is a write too.
+func TestWrites(t *testing.T) {
+	s, ctx := open(t, watched), t.Context()
+	state := func() string {
+		t.Helper()
+		text, err := s.Store.Writes(ctx)
+		if err != nil || text == "" {
+			t.Fatal(text, err)
+		}
+		return text
+	}
+	begin := func(n string) pgx.Tx {
+		t.Helper()
+		tx, err := s.Store.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) }) // it says that it is over
+		if _, err := tx.Exec(ctx, `INSERT INTO "A" (n) VALUES ($1)`, n); err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	early, late := begin("a"), begin("b")
+	for _, tx := range []pgx.Tx{late, early} {
+		before := state()
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if after := state(); after == before {
+			t.Errorf("still %s", after)
+		}
+	}
 }
 
 func TestSubscriptionLimit(t *testing.T) {

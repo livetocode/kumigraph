@@ -17,6 +17,7 @@ import (
 
 // The subscriptions work like the ones of Dgraph (graphql/subscription/poller.go): the server asks the query again at an
 // interval, and sends the answer when its data changed. The clients that ask the same thing with the same rights share a feed.
+// Unlike Dgraph, it does not ask when nothing was written since the last time.
 
 type subscriptions struct {
 	mu    sync.Mutex
@@ -25,6 +26,9 @@ type subscriptions struct {
 	conns int // WebSocket connections
 
 	slots func() chan struct{} // the queries at once, so that the requests keep connections to PostgreSQL
+
+	writes  func(context.Context) (string, error) // see postgres.Store.Writes
+	watched bool                                  // watch is running
 }
 
 type sum = [sha256.Size]byte
@@ -41,6 +45,8 @@ type feed struct {
 	req         *schema.Request
 	expiry      time.Time // of the token, zero for never
 	subscribers map[*subscriber]struct{}
+	stale       bool          // the query has to be asked again
+	wake        chan struct{} // to do it now
 	stop        context.CancelFunc
 }
 
@@ -89,7 +95,7 @@ func (s *Server) identify(ctx context.Context, req *schema.Request) (f *feed, er
 	if err != nil {
 		return nil, err
 	}
-	f = &feed{req: req, expiry: expiry, subscribers: map[*subscriber]struct{}{}}
+	f = &feed{req: req, expiry: expiry, subscribers: map[*subscriber]struct{}{}, wake: make(chan struct{})}
 	f.key = feedKey{request: sha256.Sum256(text), version: s.Store.Version, expiry: expiry.Unix()}
 	return f, nil
 }
@@ -137,7 +143,61 @@ func (s *Server) subscribe(ctx context.Context, req *schema.Request) (*subscribe
 	one := &subscriber{feed: f, updates: make(chan []byte, 1), last: data, joined: time.Now()}
 	one.updates <- first
 	f.subscribers[one] = struct{}{}
+	f.stale = true // the first answer may be older than the last write that was seen
+	if !l.watched {
+		l.watched = true
+		s.side.Go(func() { s.watch(s.life) })
+	}
 	return one, nil
+}
+
+// watch looks at an interval whether something was written, once for all the feeds, and then only wakes them up. It ends
+// with the last feed.
+func (s *Server) watch(ctx context.Context) {
+	l := &s.subscriptions
+	check := func() (string, error) {
+		ctx := ctx
+		if s.Timeout > 0 {
+			var stop context.CancelFunc
+			ctx, stop = context.WithTimeout(ctx, s.Timeout)
+			defer stop()
+		}
+		return l.writes(ctx)
+	}
+	// wake wakes up the feeds that have something to do, and says whether there are feeds.
+	wake := func(written bool) bool {
+		version := s.version()
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, f := range l.feeds {
+			f.stale = f.stale || written || f.key.version != version
+			if !f.stale {
+				continue
+			}
+			select {
+			case f.wake <- struct{}{}:
+				f.stale = false
+			default: // its query is still running: at the next interval
+			}
+		}
+		l.watched = len(l.feeds) > 0
+		return l.watched
+	}
+	seen := ""
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.PollInterval):
+		}
+		// before the queries: a write that comes after it is for the next interval, and not missed
+		state, err := check()
+		written := err != nil || state != seen // without an answer, the queries are asked, and give the error to the clients
+		seen = state
+		if !wake(written) {
+			return
+		}
+	}
 }
 
 func (s *Server) leave(one *subscriber) {
@@ -156,8 +216,8 @@ func (s *Server) leave(one *subscriber) {
 	}
 }
 
-// follow asks the query of f again and again, until nobody listens, the token expires, or the schema changes. Then the
-// clients have to subscribe again, like with Dgraph.
+// follow asks the query of f each time that watch wakes it up, until nobody listens, the token expires, or the schema
+// changes. Then the clients have to subscribe again, like with Dgraph.
 func (s *Server) follow(ctx context.Context, f *feed) {
 	l := &s.subscriptions
 	defer func() {
@@ -175,15 +235,17 @@ func (s *Server) follow(ctx context.Context, f *feed) {
 	}()
 	over := func() bool { return ctx.Err() != nil || f.expired() || s.version() != f.key.version }
 	slots := l.slots()
+	var expiry <-chan time.Time
+	if !f.expiry.IsZero() {
+		expiry = time.After(time.Until(f.expiry))
+	}
 	for {
-		wait := s.PollInterval
-		if !f.expiry.IsZero() {
-			wait = min(wait, time.Until(f.expiry))
-		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-expiry:
+			return
+		case <-f.wake:
 		}
 		select {
 		case <-ctx.Done():
@@ -195,12 +257,13 @@ func (s *Server) follow(ctx context.Context, f *feed) {
 			return
 		}
 		start := time.Now()
-		answer, data, _ := s.poll(ctx, f.req) // the errors are in the answer
+		answer, data, errs := s.poll(ctx, f.req) // the errors are in the answer
 		<-slots
 		if over() {
 			return
 		}
 		l.mu.Lock()
+		f.stale = f.stale || len(errs) > 0 // ask again, even if nothing is written
 		for one := range f.subscribers {
 			if one.last == data || start.Before(one.joined) { // its first answer may be newer than this one
 				continue

@@ -253,6 +253,14 @@ func (s *Store) begin() pgx.TxOptions {
 		"SELECT 1 / (max(version) = %d)::int FROM kumigraph.schema", schemaLock, s.Version)}
 }
 
+// Writes gives a text that changes with each write that is committed, whoever made it: the transactions that this moment
+// sees. It costs nothing to the writes. But it is the one of the whole server, so the writes of its other databases, and
+// some of its own work, change it too.
+func (s *Store) Writes(ctx context.Context) (text string, err error) {
+	err = s.Pool.QueryRow(ctx, "SELECT pg_current_snapshot()::text").Scan(&text)
+	return text, err
+}
+
 // oldSchema recognizes the errors of a server that does not know the last schema: the division of begin, or a read of a
 // table or of a column that does not exist any more.
 func oldSchema(err error) bool {

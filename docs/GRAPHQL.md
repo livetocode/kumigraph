@@ -338,10 +338,10 @@ client.subscribe({ query: "subscription { queryOrder { number status } }" }, { n
 
 A browser cannot send headers with a WebSocket: the token goes in `connectionParams`, under the name of its header. The rules of `@auth` apply to each answer.
 
-> **= Same.** The server asks the query again every second (`-poll-interval`), and sends the answer when the data changed. Changes that follow each other within a second give one answer. The subscription ends with `complete` when the
+> **= Same.** The server asks the query again every second (`-poll-interval`), and sends the answer when the data changed. Each replica does it for its own clients: see [what it costs](OPERATIONS.md#subscriptions). Changes that follow each other within a second give one answer. The subscription ends with `complete` when the
 > token expires and when the schema changes: the client subscribes again.
 >
-> **+ Better.** The current protocol is accepted too. The number of subscriptions has a limit, `-max-subscriptions`. With `Dgraph.Allow-Origin`, a page of another site cannot open a WebSocket.
+> **+ Better.** Nothing is asked again while nothing is written. The current protocol is accepted too. The number of subscriptions has a limit, `-max-subscriptions`. With `Dgraph.Allow-Origin`, a page of another site cannot open a WebSocket.
 
 ## Mutations
 

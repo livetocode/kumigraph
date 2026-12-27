@@ -54,7 +54,10 @@ sequenceDiagram
 ### Subscriptions
 
 The server asks the query again at an interval and compares the data, like Dgraph. The clients that send the same query with the same claims and the same expiry share one loop, so a thousand of them cost one query a second.
-These loops use at most half of the connections to PostgreSQL. A client that is slow to read gets the last answer, not all of them. Each replica has its own loops, and needs nothing from the others: it sees in the database what they write. A client whose replica stops connects again, to any of them, and gets the current answer first.
+
+Before that, one loop for the whole server compares `pg_current_snapshot()` with the one of the last interval. It is the set of transactions that a query sees, so it changes with each commit, whoever made it, and costs nothing to the writes. If it is the same, no query is asked. A query is also asked once more after a client joins it, and after an error. The snapshot is the one of the whole PostgreSQL server: writes in its other databases change it too.
+
+These loops use at most half of the connections to PostgreSQL. A client that is slow to read gets the last answer, not all of them. Each replica has its own loops, so [the queries are multiplied by the number of replicas](OPERATIONS.md#subscriptions). In return it needs nothing from the others: it sees in the database what they write. A client whose replica stops connects again, to any of them, and gets the current answer first.
 
 `LISTEN`/`NOTIFY` would be faster to react, but would make each write slower, and would not tell which answers changed. It can come later without changing the clients.
 

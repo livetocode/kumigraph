@@ -34,7 +34,7 @@ type Server struct {
 	Slow time.Duration
 	// Follow keeps the data of a field that moves between a type and its interface. Dgraph does not.
 	Follow bool
-	// PollInterval is how often the query of a subscription is asked again, and MaxSubscriptions how many there may be,
+	// PollInterval is how often the queries of the subscriptions are asked again, if something was written, and MaxSubscriptions how many there may be,
 	// and how many connections for them, 0 for no limit.
 	PollInterval     time.Duration
 	MaxSubscriptions int
@@ -121,6 +121,7 @@ func New(input string) (*Server, error) {
 	s := &Server{Store: &postgres.Store{Limits: postgres.DefaultLimits}, MaxBody: 64 << 20, Timeout: time.Minute, updating: make(turn, 1),
 		PollInterval: time.Second, MaxSubscriptions: 1000}
 	s.feeds, s.slots = map[feedKey]*feed{}, sync.OnceValue(func() chan struct{} { return make(chan struct{}, max(1, s.Store.Pool.Config().MaxConns/2)) })
+	s.writes = s.Store.Writes
 	s.life, s.end = context.WithCancel(context.Background())
 	s.metrics = newMetrics(s)
 	if input == "" {

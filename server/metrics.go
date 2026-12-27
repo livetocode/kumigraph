@@ -131,7 +131,7 @@ var (
 	toIndex     = prometheus.NewDesc("kumigraph_indexes_to_build", "Indexes that are being made in the background.", nil, nil)
 	connections = prometheus.NewDesc("kumigraph_pool_connections", "Connections to PostgreSQL.", []string{"state"}, nil)
 	subscribed  = prometheus.NewDesc("kumigraph_subscriptions", "Subscriptions that are open.", nil, nil)
-	polled      = prometheus.NewDesc("kumigraph_subscription_queries", "Queries that are asked again and again for them: the same one is shared.", nil, nil)
+	polled      = prometheus.NewDesc("kumigraph_subscription_queries", "Different queries behind them. Each server asks its own again at an interval, if something was written.", nil, nil)
 	waited      = prometheus.NewDesc("kumigraph_pool_wait_seconds_total", "Time that the requests waited for a connection.", nil, nil)
 	bytesUsed   = prometheus.NewDesc("kumigraph_database_bytes", "Size of the database on disk. Up to 5 minutes old.", nil, nil)
 	nodes       = prometheus.NewDesc("kumigraph_nodes", "Nodes of each type, as PostgreSQL estimates them. Up to 5 minutes old.", []string{"type"}, nil)
