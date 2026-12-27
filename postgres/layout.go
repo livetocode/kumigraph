@@ -51,7 +51,7 @@ func layoutOf(f *model.Field) (link, error) {
 		case owner == f:
 			return link{kind: ownColumn, column: f.Name}, nil
 		case f.Target.Interface:
-			return link{}, fmt.Errorf("%s: the reverse of a field of an interface is not supported yet", f)
+			return link{}, f.Refuse("the reverse of a field of an interface is not supported yet")
 		}
 		return link{kind: targetColumn, column: inv.Name}, nil
 	}
@@ -66,7 +66,7 @@ func layoutOf(f *model.Field) (link, error) {
 	case self && f.List:
 		return link{kind: linkTable, table: f.String(), src: "src", dst: "dst", symmetric: true}, nil
 	case self:
-		return link{}, fmt.Errorf("%s: a single field that is its own inverse is not supported yet", f)
+		return link{}, f.Refuse("a single field that is its own inverse is not supported yet")
 	case !f.List && inv.List:
 		return link{kind: ownColumn, column: f.Name}, nil
 	case f.List && !inv.List:
@@ -78,7 +78,7 @@ func layoutOf(f *model.Field) (link, error) {
 	if f.Target.Interface != inv.Target.Interface {
 		owner = f.Target.Interface
 	} else if f.Target.Interface {
-		return link{}, fmt.Errorf("%s: a relation between two interfaces is not supported yet", f)
+		return link{}, f.Refuse("a relation between two interfaces is not supported yet")
 	}
 	switch {
 	case f.List && owner:
@@ -135,17 +135,17 @@ func NewLayout(m *model.Model) (*Layout, error) {
 	for _, name := range m.Names {
 		t := m.Types[name]
 		if len(name) > maxName {
-			return nil, fmt.Errorf("type %s: the name is longer than %d characters", name, maxName)
+			return nil, &model.Refused{Type: name, Reason: fmt.Sprintf("the name is longer than %d characters", maxName)}
 		}
 		if t.Interface {
 			continue
 		}
 		for _, f := range t.Fields {
 			if len(f.Name) > maxName || f.Name == "uid" && f.Kind != model.UID {
-				return nil, fmt.Errorf("%s: this name cannot be a column", f)
+				return nil, f.Refuse("this name cannot be a column")
 			}
 			if _, lang, ok := strings.Cut(f.Predicate, "@"); ok && len(textIndexes(f)) > 0 && lang != "en" {
-				return nil, fmt.Errorf("%s: a search by words in the language %q is not supported yet", f, lang)
+				return nil, f.Refuse("a search by words in the language %q is not supported yet", lang)
 			}
 			if f.Kind == model.Link {
 				k, err := layoutOf(f)

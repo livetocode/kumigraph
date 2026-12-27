@@ -71,7 +71,10 @@ func filterCheck(observers *validator.Events, addError validator.AddErrFunc) {
 	})
 }
 
-const oneFunction = "%s filter expects only one filter function, got: %d"
+// OneFunction is in the errors about two operators on one field. Dgraph does not see all of them.
+const OneFunction = "expects only one filter function"
+
+const oneFunction = "%s filter " + OneFunction + ", got: %d"
 
 // hasFunctions tells whether an input holds the functions of a filter on one field, such as eq or lt. The name of the
 // input is the one of an index, or several joined by "_" (see getFilterTypes), where an enum gives Enum_hash or Enum_exact.

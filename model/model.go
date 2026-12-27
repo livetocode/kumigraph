@@ -93,14 +93,28 @@ func (f *Field) HasSearch(names ...string) bool {
 	return false
 }
 
+// Refused is a part of a valid schema that Kumigraph does not support.
+type Refused struct {
+	Type, Field string // Field is empty for a type
+	Reason      string
+}
+
+func (r *Refused) Error() string {
+	if r.Field == "" {
+		return "type " + r.Type + ": " + r.Reason
+	}
+	return r.Type + "." + r.Field + ": " + r.Reason
+}
+
+// Refuse is the error for f.
+func (f *Field) Refuse(format string, args ...any) error {
+	return &Refused{f.Parent.Name, f.Name, fmt.Sprintf(format, args...)}
+}
+
 // directive validates a directive of a field and records it on the field.
 type directive func(f *Field, d *ast.Directive) error
 
 func ignore(*Field, *ast.Directive) error { return nil }
-
-func unsupported(f *Field, d *ast.Directive) error {
-	return fmt.Errorf("%s: @%s is not supported", f, d.Name)
-}
 
 // Directives is the registry of the field directives. A directive that is not in it is refused:
 // nothing in a schema is ignored silently.
@@ -130,10 +144,7 @@ var Directives = map[string]directive{
 	},
 	"embedding":  func(f *Field, _ *ast.Directive) error { f.Embedding = true; return nil },
 	"deprecated": ignore,
-	"default":    unsupported,
 	"dgraph":     ignore, // the predicates are already computed
-	"custom":     unsupported,
-	"lambda":     unsupported,
 }
 
 // TypeDirectives is the same for the types. @generate only shapes the API, which is already built, like @withSubscription,
@@ -155,7 +166,7 @@ func Build(s *ast.Schema, defs []string, predicates map[string]map[string]string
 		case ast.Object, ast.Interface:
 			for _, dir := range d.Directives {
 				if !TypeDirectives[dir.Name] {
-					return nil, fmt.Errorf("type %s: @%s is not supported", name, dir.Name)
+					return nil, &Refused{Type: name, Reason: "@" + dir.Name + " is not supported"}
 				}
 			}
 			t := &Type{Name: name, DgraphName: name, Interface: d.Kind == ast.Interface, byName: map[string]*Field{}}
@@ -179,7 +190,7 @@ func Build(s *ast.Schema, defs []string, predicates map[string]map[string]string
 			continue
 		}
 		if other, ok := dgraphNames[t.DgraphName]; ok {
-			return nil, fmt.Errorf("the types %s and %s share the Dgraph type %s: this is not supported", other, name, t.DgraphName)
+			return nil, &Refused{Type: name, Reason: fmt.Sprintf("it shares the Dgraph type %s with the type %s, this is not supported", t.DgraphName, other)}
 		}
 		dgraphNames[t.DgraphName] = name
 		if !t.Interface {
@@ -219,7 +230,7 @@ func Build(s *ast.Schema, defs []string, predicates map[string]map[string]string
 				continue
 			}
 			if f.Inverse = f.Target.Field(f.inverse); f.Inverse == nil {
-				return nil, fmt.Errorf("%s: the inverse %s.%s does not exist", f, f.Target.Name, f.inverse)
+				return nil, f.Refuse("the inverse %s.%s does not exist", f.Target.Name, f.inverse)
 			}
 		}
 	}
@@ -247,13 +258,13 @@ func (f *Field) connect() error {
 		for _, g := range f.Target.Fields {
 			if g.Kind == Link && g.Predicate == pred {
 				if g.Inverse != nil {
-					return fmt.Errorf("%s: %s already has an inverse", f, g)
+					return f.Refuse("%s already has an inverse", g)
 				}
 				f.Inverse, g.Inverse = g, f
 				return nil
 			}
 		}
-		return fmt.Errorf("%s: %s has no field for the predicate %s", f, f.Target.Name, pred)
+		return f.Refuse("%s has no field for the predicate %s", f.Target.Name, pred)
 	}
 	base, tags, ok := strings.Cut(f.Predicate, "@")
 	if langs := strings.Split(tags, ":"); ok && (len(langs) > 1 || tags == ".") {
@@ -280,7 +291,7 @@ func (f *Field) connect() error {
 			}
 		}
 		if len(f.Coalesce) == 0 {
-			return fmt.Errorf("%s: no field stores one of the languages of %s", f, f.Predicate)
+			return f.Refuse("no field stores one of the languages of %s", f.Predicate)
 		}
 	}
 	return nil
@@ -291,7 +302,7 @@ func (m *Model) field(s *ast.Schema, t *Type, fd *ast.FieldDefinition) (*Field, 
 	for _, d := range fd.Directives {
 		handle, ok := Directives[d.Name]
 		if !ok {
-			handle = unsupported
+			return nil, f.Refuse("@%s is not supported", d.Name)
 		}
 		if err := handle(f, d); err != nil {
 			return nil, err
@@ -312,7 +323,7 @@ func (m *Model) field(s *ast.Schema, t *Type, fd *ast.FieldDefinition) (*Field, 
 	switch base {
 	case "Point", "Polygon", "MultiPolygon":
 		if f.List {
-			return nil, fmt.Errorf("%s: a list of %s is not supported", f, base)
+			return nil, f.Refuse("a list of %s is not supported", base)
 		}
 		f.Scalar, f.Geo = "Geo", base
 		return f, nil
@@ -322,7 +333,7 @@ func (m *Model) field(s *ast.Schema, t *Type, fd *ast.FieldDefinition) (*Field, 
 		return f, nil
 	}
 	if f.Target = m.Types[base]; f.Target == nil {
-		return nil, fmt.Errorf("%s: the type %s is not supported", f, base)
+		return nil, f.Refuse("the type %s is not supported", base)
 	}
 	f.Kind = Link
 	return f, nil

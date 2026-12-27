@@ -7,8 +7,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/livetocode/kumigraph/anonymize"
+	"github.com/livetocode/kumigraph/assess"
 	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/postgres"
@@ -33,6 +36,8 @@ func main() {
 	load := flag.String("import", "", "create the tables in an empty database, fill them from an RDF export of Dgraph (.rdf.gz), and stop")
 	export := flag.String("export", "", "write the database in a new directory of this one, in the format of dgraph export, and stop; a running server goes on. The mutation export of /admin does the same")
 	rulesFile := flag.String("anonymize", "", "with -export: leave out or change the values as this file of rules says (YAML); without it: only check the rules against -schema, and stop")
+	assessed := flag.String("assess", "", "address of a Dgraph, such as http://localhost:8080: write a report, in Markdown on the standard output, on what would work with Kumigraph and what would not, and stop. It only reads, and needs no PostgreSQL. With -schema, that schema replaces the one of Dgraph")
+	requests := flag.String("requests", "", "with -assess: also check the requests of this file, made by the program record")
 	secret := flag.String("anonymize-key", "", "or KUMIGRAPH_ANONYMIZE_KEY in the environment: a secret of 32 characters or more, for exports to anonymize that give the same pseudonym to the same value each time; without it, each export has its own pseudonyms")
 	keepFrom := flag.String("keep-new-from", "", "or KUMIGRAPH_KEEP_NEW_FROM in the environment; with -import: the PostgreSQL URL of a database that an import made earlier; the nodes that were added to it since are added to the new one. Without -schema, its schema is used")
 	exportDir := flag.String("export-dir", "export", "where the mutation export of /admin writes, when it gives no destination")
@@ -40,7 +45,7 @@ func main() {
 	trigram := flag.Bool("trigram", true, "index the regexp filters (needs the extension pg_trgm)")
 	indexes := flag.String("indexes", "all", "all: every index of @search, like Dgraph; useful: only the ones that are worth it for the data, which makes the writes faster. The answers are the same")
 	tune := flag.Bool("tune", false, "make the indexes as -indexes says, and stop; a running server goes on")
-	token := flag.String("admin-token", "", "token that /admin and /alter want in the header X-Dgraph-AuthToken, or KUMIGRAPH_ADMIN_TOKEN in the environment")
+	token := flag.String("admin-token", "", "token that /admin and /alter want in the header X-Dgraph-AuthToken, or KUMIGRAPH_ADMIN_TOKEN in the environment; with -assess, the one that Dgraph wants")
 	whitelist := flag.String("whitelist", "", "addresses and networks that may use /admin and /alter, separated by commas; this machine always may")
 	recut := flag.Bool("recut", false, "cut again the words of the searches by term and fulltext, after a new version of Kumigraph changed them, and stop")
 	timeout := flag.Duration("timeout", time.Minute, "how long a request may last, 0 for no limit")
@@ -83,6 +88,13 @@ func main() {
 		check(err)
 	}
 	ctx := context.Background()
+	if *requests != "" && *assessed == "" {
+		logs.Fatal("-requests needs -assess")
+	}
+	if *assessed != "" {
+		check(assessDgraph(ctx, *assessed, *token, string(input), *requests))
+		return
+	}
 	var old *server.Server
 	if *keepFrom != "" {
 		if *load == "" {
@@ -201,6 +213,27 @@ func containerMemory() int64 {
 		return n
 	}
 	return 64 << 30
+}
+
+func assessDgraph(ctx context.Context, address, token, input, requests string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("-assess must be an address such as http://localhost:8080")
+	}
+	var samples io.Reader
+	if requests != "" {
+		f, err := os.Open(requests)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		samples = f
+	}
+	r, err := assess.Run(ctx, &assess.Dgraph{URL: u, Token: token}, input, samples)
+	if err != nil {
+		return err
+	}
+	return r.Markdown(os.Stdout, server.Version, time.Now())
 }
 
 func importRDF(ctx context.Context, s *server.Server, input, name string, old *server.Server) {

@@ -61,7 +61,7 @@ PostgreSQL is already there, already backed up, and offered by every cloud. If y
 - **It is faster.** With the same data, CPUs and memory, it answers from 2 to more than 100 times as many requests as Dgraph v25.5, depending on the query; the median of our cases is 11 times. See [the method and all the numbers](docs/PERFORMANCE.md).
 - **It is simpler to run.** One 20 MB program without state, and one PostgreSQL. Backups, replicas and failover are the ones that you know.
 - **Data stays correct.** Both sides of a relation are one row. Mutations are durable before they are answered. Conflicts are tried again for you. A schema change happens completely, or not at all.
-- **You can move safely.** A relay runs Dgraph and Kumigraph side by side on your real traffic, reports each difference, and switches in both directions.
+- **You can move safely.** [One command](docs/MIGRATION.md#1-check-that-it-fits) reads your Dgraph and reports what would work and what would not. Then a relay runs Dgraph and Kumigraph side by side on your real traffic, reports each difference, and switches in both directions.
 - **You can see what happens.** A live dashboard, Prometheus metrics, slow requests in the log, and the SQL plan of any request.
 
 <img src="docs/images/dashboard.png" alt="The dashboard of Kumigraph">

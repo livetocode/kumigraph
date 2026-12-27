@@ -72,6 +72,7 @@ These loops use at most half of the connections to PostgreSQL. A client that is 
 | `relay` | Double writes and comparison during a migration | new |
 | `internal/logs` | The log: its format, the names of the requests, what is left out | new |
 | `internal/dashboard` | The page of `/dashboard` | new |
+| `assess` | What of a Dgraph would work, and the report about it | new |
 | `cmd/kumigraph`, `cmd/relay`, `cmd/record` | The three programs | new |
 
 The dependency goes one way: `server` → `postgres` → `plan` → `model`, `schema`.

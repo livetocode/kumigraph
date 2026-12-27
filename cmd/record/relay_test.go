@@ -152,6 +152,29 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+// An application that uses DQL cannot move to Kumigraph as it is: the file says so, without what it asks.
+func TestDQL(t *testing.T) {
+	f := start(t, 1, 1<<20)
+	for range 3 {
+		f.post(t, "/query?ro=true", `{ q(func: eq(name, "private")) { uid } }`)
+	}
+	f.post(t, "/mutate", `{"set":[{"name":"private"}]}`)
+	l, raw := f.samples(t)
+	if len(l) != 2 || l[0].Path != "/query" || l[1].Path != "/mutate" || l[0].Status != http.StatusTeapot || strings.Contains(raw, "private") {
+		t.Errorf("samples: %s", raw)
+	}
+	again, err := newRecorder(f.file, 1, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.kept) != 2 {
+		t.Errorf("%d shapes", len(again.kept))
+	}
+	if err := again.close(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestNotASampleFile(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "notes.txt")
 	_ = os.WriteFile(name, []byte("hello\n"), 0o600)

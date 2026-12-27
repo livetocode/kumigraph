@@ -12,29 +12,47 @@ Kumigraph replaces a Dgraph that is used through GraphQL. This guide goes from "
 
 ## 1. Check that it fits
 
-It does if your applications use `/graphql`, and `/admin` for the schema. Check first:
+Ask Kumigraph. It reads your Dgraph, writes nothing to it, and needs no PostgreSQL:
+
+```bash
+kumigraph -assess http://dgraph:8080 > report.md
+```
+
+The report gives a rate of compatibility, and for each problem its cause, the places that it concerns and what to do about it:
+
+| Part | What is checked |
+|---|---|
+| The schema | Each type and field. All that is refused is listed at once, and what behaves differently |
+| The requests | With `-requests`, a file of [real ones](#collect-the-real-queries): each is translated for PostgreSQL, but not run |
+| The data | The nodes of each type, and the data that the schema does not have, which an import leaves out |
+| Dgraph itself | ACL, tenants, several groups |
+
+The rate is the lowest of the one of the schema and the one of the requests. A last section says what the report cannot know: it does not replace the next steps.
+It has names of your schema and numbers of nodes, but no value. The counts read the indexes of Dgraph: on a large and busy one, choose a quiet moment.
+
+If `/admin` wants a token, put it in `KUMIGRAPH_ADMIN_TOKEN`. If the schema cannot be read, give it with `-schema`.
+
+Without this report, look for:
 
 - **DQL**: a call to `/query`, `/mutate` or `/commit`, or a Dgraph client for Go, Java, Python or JavaScript. It has to become GraphQL.
 - **Directives**: `@custom`, `@lambda`, `@default`, `@key`. They are refused.
 - **Vector search, filters on polygons, ACL, tenants**: not supported.
 
-Load your schema. This needs no database, and names what it refuses:
-
-```bash
-kumigraph -schema schema.graphql -ddl > /dev/null && echo "the schema fits"
-```
-
 Then read the notes *! Different* of [GRAPHQL.md](GRAPHQL.md). The usual one is a filter with two operators on one field.
 
 ### Collect the real queries
 
-`record` is a relay that changes nothing, and keeps a few samples of each shape of query, with their variables, without headers or answers.
+`record` is a relay that changes nothing, and keeps a few samples of each shape of query, with their variables, without headers or answers. Of a call in DQL, it only keeps the path.
 
 ```bash
 record -target http://dgraph:8080 -addr 127.0.0.1:8099 -out requests.jsonl
 ```
 
-Point the application at it for a day, then send the samples to both databases. **The file holds real values**: treat it like the database.
+Point the application at it for a day, then assess again. **The file holds real values**: treat it like the database.
+
+```bash
+kumigraph -assess http://dgraph:8080 -requests requests.jsonl > report.md
+```
 
 ## 2. Try a copy
 

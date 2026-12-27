@@ -29,12 +29,20 @@ type Sample struct {
 	Time          time.Time      `json:"time"`
 	Status        int            `json:"status"`
 	Ms            int64          `json:"ms"`
-	Query         string         `json:"query"`
+	Path          string         `json:"path,omitempty"` // of a request in DQL, that has nothing else
+	Query         string         `json:"query,omitempty"`
 	OperationName string         `json:"operationName,omitempty"`
 	Variables     map[string]any `json:"variables,omitempty"`
 }
 
 type shape [32]byte
+
+func (s *Sample) shape() shape {
+	if s.Path != "" {
+		return sha256.Sum256([]byte("path " + s.Path))
+	}
+	return shapeOf(s.Query, s.Variables)
+}
 
 // recorder writes the samples from its own goroutine. When it cannot follow, it drops samples: it never slows the relay.
 type recorder struct {
@@ -52,6 +60,7 @@ type recorder struct {
 }
 
 type captured struct {
+	dql     string        // the path, for a request in DQL: nothing else is kept
 	request *http.Request // its method, URL and content headers only
 	body    []byte
 	start   time.Time
@@ -70,11 +79,11 @@ func newRecorder(name string, most int, limit int64) (*recorder, error) {
 		line, err := in.ReadBytes('\n')
 		if len(line) > 0 {
 			var s Sample
-			if e := json.Unmarshal(line, &s); e != nil || s.Query == "" || err == io.EOF {
+			if e := json.Unmarshal(line, &s); e != nil || s.Query == "" && s.Path == "" || err == io.EOF {
 				f.Close()
 				return nil, fmt.Errorf("%s is not a whole file of samples: choose another name", name)
 			}
-			r.kept[shapeOf(s.Query, s.Variables)]++
+			r.kept[s.shape()]++
 			r.size += int64(len(line))
 		}
 		if err == io.EOF {
@@ -113,20 +122,24 @@ func (r *recorder) count(n *int) {
 func (r *recorder) run() {
 	defer close(r.done)
 	for c := range r.queue {
-		c.request.Body = io.NopCloser(bytes.NewReader(c.body))
-		req, err := server.ReadRequest(c.request, 0)
-		if err != nil || req.Query == "" {
-			r.count(&r.unread)
-			continue
+		s := Sample{Time: c.start, Status: c.status, Ms: c.ms, Path: c.dql}
+		if c.dql == "" {
+			c.request.Body = io.NopCloser(bytes.NewReader(c.body))
+			req, err := server.ReadRequest(c.request, 0)
+			if err != nil || req.Query == "" {
+				r.count(&r.unread)
+				continue
+			}
+			s.Query, s.OperationName, s.Variables = req.Query, req.OperationName, req.Variables
 		}
-		key := shapeOf(req.Query, req.Variables)
+		key := s.shape()
 		r.mu.Lock()
 		full := r.kept[key] >= r.most || r.size >= r.limit
 		r.mu.Unlock()
 		if full {
 			continue
 		}
-		line, err := json.Marshal(Sample{c.start, c.status, c.ms, req.Query, req.OperationName, req.Variables})
+		line, err := json.Marshal(s)
 		if err == nil {
 			_, err = r.file.Write(append(line, '\n'))
 		}
@@ -155,7 +168,7 @@ func (r *recorder) close() error {
 func (r *recorder) summary() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := fmt.Sprintf("%d GraphQL requests, %d recorded now, %d shapes in the file, %.1f MB", r.seen, r.written, len(r.kept), float64(r.size)/(1<<20))
+	s := fmt.Sprintf("%d requests, %d recorded now, %d shapes in the file, %.1f MB", r.seen, r.written, len(r.kept), float64(r.size)/(1<<20))
 	for _, c := range []struct {
 		n    int
 		what string
@@ -269,6 +282,14 @@ func newRelay(target *url.URL, rec *recorder) http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/query" || r.URL.Path == "/mutate" || r.URL.Path == "/commit" {
+			start, s := time.Now(), &status{ResponseWriter: w}
+			defer func() {
+				rec.add(captured{dql: r.URL.Path, start: start, ms: time.Since(start).Milliseconds(), status: s.code})
+			}()
+			proxy.ServeHTTP(s, r)
+			return
+		}
 		if r.URL.Path != "/graphql" || r.Method != http.MethodPost && r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" {
 			proxy.ServeHTTP(w, r)
 			return

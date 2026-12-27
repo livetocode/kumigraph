@@ -1,4 +1,5 @@
 anonymize 90
+assess 90
 authorization 91
 cmd/kumigraph 0
 cmd/record 70

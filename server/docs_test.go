@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/livetocode/kumigraph/schema"
 )
 
 // The examples of the documentation work: each block marked run is sent, in order, on the schema of the page.
@@ -21,6 +23,9 @@ func TestDocumentation(t *testing.T) {
 			continue
 		}
 		n++
+		if invalid, refused := s.Check(&schema.Request{Query: b[2]}); invalid != nil || refused != nil {
+			t.Errorf("Check refuses what works: %v %v\n%s", invalid, refused, b[2])
+		}
 		answer := must(t, s, b[2])
 		t.Log(b[2], answer)
 		if strings.Contains(answer, "[]") || strings.Contains(answer, `{"get`) && strings.Contains(answer, ":null}") {
