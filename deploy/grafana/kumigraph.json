@@ -1050,13 +1050,271 @@
   {
    "id": 20,
    "type": "row",
-   "title": "PostgreSQL",
+   "title": "Subscriptions",
    "collapsed": false,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
     "y": 41
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "Open subscriptions",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "kumigraph_subscriptions{instance=~\"$instance\"}",
+     "legendFormat": "{{instance}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 25,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [],
+     "sortBy": "Mean",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 21,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 42
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Queries behind them",
+   "description": "Each server asks its different queries again at each -poll-interval (1 s by default), but only if something was written in PostgreSQL. Far below the different queries: little is written. Close to them: something is always written",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(kumigraph_subscription_queries{instance=~\"$instance\"})",
+     "legendFormat": "different queries"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum (rate(kumigraph_requests_total{instance=~\"$instance\",kind=\"subscription\"}[$__rate_interval]))",
+     "legendFormat": "asked per second"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 5,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "different queries"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "gray"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "asked per second"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [],
+     "sortBy": "Mean",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 22,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 42
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Time to ask one",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(kumigraph_request_duration_seconds_bucket{instance=~\"$instance\",kind=\"subscription\"}[$__rate_interval])))",
+     "legendFormat": "median"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(kumigraph_request_duration_seconds_bucket{instance=~\"$instance\",kind=\"subscription\"}[$__rate_interval])))",
+     "legendFormat": "95 %"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 5,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "median"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "95 %"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [],
+     "sortBy": "Mean",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 23,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 42
+   }
+  },
+  {
+   "id": 24,
+   "type": "row",
+   "title": "PostgreSQL",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 50
    },
    "panels": []
   },
@@ -1137,7 +1395,7 @@
      "sort": "desc"
     }
    },
-   "id": 21,
+   "id": 25,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1146,7 +1404,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 42
+    "y": 51
    }
   },
   {
@@ -1201,7 +1459,7 @@
      "sort": "desc"
     }
    },
-   "id": 22,
+   "id": 26,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1210,7 +1468,7 @@
     "h": 8,
     "w": 8,
     "x": 8,
-    "y": 42
+    "y": 51
    }
   },
   {
@@ -1256,7 +1514,7 @@
      "sort": "desc"
     }
    },
-   "id": 23,
+   "id": 27,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1265,11 +1523,11 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 42
+    "y": 51
    }
   },
   {
-   "id": 24,
+   "id": 28,
    "type": "row",
    "title": "Contents",
    "collapsed": false,
@@ -1277,7 +1535,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 50
+    "y": 59
    },
    "panels": []
   },
@@ -1319,7 +1577,7 @@
      ]
     }
    },
-   "id": 25,
+   "id": 29,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1328,7 +1586,7 @@
     "h": 10,
     "w": 12,
     "x": 0,
-    "y": 51
+    "y": 60
    }
   },
   {
@@ -1377,7 +1635,7 @@
      "sort": "desc"
     }
    },
-   "id": 26,
+   "id": 30,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1386,7 +1644,7 @@
     "h": 10,
     "w": 12,
     "x": 12,
-    "y": 51
+    "y": 60
    }
   },
   {
@@ -1432,7 +1690,7 @@
      "sort": "desc"
     }
    },
-   "id": 27,
+   "id": 31,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1441,7 +1699,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 61
+    "y": 70
    }
   },
   {
@@ -1487,7 +1745,7 @@
      "sort": "desc"
     }
    },
-   "id": 28,
+   "id": 32,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1496,7 +1754,7 @@
     "h": 8,
     "w": 6,
     "x": 12,
-    "y": 61
+    "y": 70
    }
   },
   {
@@ -1542,7 +1800,7 @@
      "sort": "desc"
     }
    },
-   "id": 29,
+   "id": 33,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1551,11 +1809,11 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 61
+    "y": 70
    }
   },
   {
-   "id": 30,
+   "id": 34,
    "type": "row",
    "title": "Program",
    "collapsed": false,
@@ -1563,7 +1821,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 69
+    "y": 78
    },
    "panels": []
   },
@@ -1610,7 +1868,7 @@
      "sort": "desc"
     }
    },
-   "id": 31,
+   "id": 35,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1619,7 +1877,7 @@
     "h": 7,
     "w": 8,
     "x": 0,
-    "y": 70
+    "y": 79
    }
   },
   {
@@ -1665,7 +1923,7 @@
      "sort": "desc"
     }
    },
-   "id": 32,
+   "id": 36,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1674,7 +1932,7 @@
     "h": 7,
     "w": 8,
     "x": 8,
-    "y": 70
+    "y": 79
    }
   },
   {
@@ -1720,7 +1978,7 @@
      "sort": "desc"
     }
    },
-   "id": 33,
+   "id": 37,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1729,7 +1987,7 @@
     "h": 7,
     "w": 8,
     "x": 16,
-    "y": 70
+    "y": 79
    }
   }
  ],

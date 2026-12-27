@@ -155,7 +155,7 @@ function overview(h) {
     card("Slow requests", l.slow, [figure("Total", number(sum(s, "slow_requests_total"))), figure("Last minute", number(change(h, "slow_requests_total", {}, 60).by))], "Their GraphQL and SQL are in the log of the server"),
     card("Data", null, [figure("Nodes", number(nodes.reduce((n, x) => n + x.value, 0))), figure("Types", nodes.length), figure("Size", bytes(sum(s, "database_bytes")))], "Estimated by PostgreSQL, up to 5 minutes old"),
     card("Schema", l.indexes, [figure("Version", sum(s, "schema_version")), figure("Indexes to build", left)], left ? "They are being made in the background; the requests go on" : "Every index is ready"),
-    ...(sum(s, "requests_total", { kind: "subscription" }) ? [card("Subscriptions", null, [figure("Open", number(sum(s, "subscriptions"))), figure("Distinct queries", number(sum(s, "subscription_queries"))), figure("Polls per second", number(rate(h, "requests_total", { kind: "subscription" })))], "The same query with the same rights is asked once for all")] : []),
+    ...(sum(s, "requests_total", { kind: "subscription" }) ? [card("Subscriptions", null, [figure("Open", number(sum(s, "subscriptions"))), figure("Distinct queries", number(sum(s, "subscription_queries"))), figure("Asked per second", number(rate(h, "requests_total", { kind: "subscription" })))], "The same query with the same rights is asked once for all, and only when something was written")] : []),
     card("Retries", null, [figure("Total", number(sum(s, "retries_total"))), ...(s.m.get("kumigraph_retries_total") || []).map(x => figure(x.labels.reason, number(x.value)))], "Transactions that ran again by themselves"));
 }
 function relay(h) {

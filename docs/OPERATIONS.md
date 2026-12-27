@@ -112,7 +112,7 @@ PostgreSQL answers for the whole server, not for one database: **a write in any 
 
 If they become a load: raise `-poll-interval`, index what they filter on, or give Kumigraph a PostgreSQL of its own.
 
-To follow them: `kumigraph_subscriptions` counts them, and `kumigraph_subscription_queries` the different queries behind them, for each replica: their sum is the most that is asked at each interval. `rate(kumigraph_requests_total{kind="subscription"}[5m])` is what is really asked; far below that sum, the check does its work.
+To follow them, the dashboards have a part for them. `kumigraph_subscriptions` counts them, and `kumigraph_subscription_queries` the different queries behind them, for each replica: their sum is the most that is asked at each interval. `rate(kumigraph_requests_total{kind="subscription"}[5m])` is what is really asked; far below that sum, the check does its work.
 
 The proxies in front must let WebSockets through, and keep a connection that is silent for more than 30 seconds: Kumigraph sends a ping at that interval. When a server stops, its clients connect again to another one.
 

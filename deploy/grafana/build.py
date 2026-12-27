@@ -101,6 +101,15 @@ line(10,
 line(8,
      (12, series("The most frequent, per second", [("{{operation}}", f"topk(8, {rate('operations_total', by='operation')})")], "ops")),
      (12, series("With errors, per minute", [("{{operation}}", f"topk(8, 60 * {rate('operations_total', 'result=\"error\"', 'operation')} > 0)")])))
+row("Subscriptions")
+line(8,
+     (8, series("Open subscriptions", [("{{instance}}", f"kumigraph_subscriptions{{{SEL}}}")], stack=True, table=False)),
+     (8, series("Queries behind them", [("different queries", f"sum(kumigraph_subscription_queries{{{SEL}}})"), ("asked per second", rate("requests_total", 'kind="subscription"'))],
+                help="Each server asks its different queries again at each -poll-interval (1 s by default), but only if something was written in PostgreSQL. "
+                     "Far below the different queries: little is written. Close to them: something is always written",
+                table=False, colors={"different queries": "gray", "asked per second": "blue"})),
+     (8, series("Time to ask one", [("median", quantile(.5, 'kind="subscription"')), ("95 %", quantile(.95, 'kind="subscription"'))], "s",
+                table=False, colors={"median": "green", "95 %": "orange"})))
 row("PostgreSQL")
 line(8,
      (8, series("Connections", [("used", f"sum(kumigraph_pool_connections{{{SEL},state=\"used\"}})"), ("idle", f"sum(kumigraph_pool_connections{{{SEL},state=\"idle\"}})"),
