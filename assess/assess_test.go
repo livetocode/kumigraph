@@ -213,6 +213,44 @@ func TestAssessBrokenSchema(t *testing.T) {
 	}
 }
 
+// What goes with a part that is taken out must not hide the rest of the schema.
+func TestAssessTakesOut(t *testing.T) {
+	for name, c := range map[string]struct {
+		input  string
+		blocks []string
+		loads  bool
+	}{
+		"a union without types left": {`type W @remote { c: String }
+union U = W
+type A { n: String! @id u: U us: [U] twin: A @hasInverse(field: twin) }`, []string{"`@remote` is not", "Refused in the schema: a single field"}, true},
+		"a union with a type left": {`type W @remote { c: String }
+type B { n: String! @id }
+union U = W | B
+type A { n: String! @id u: U }`, []string{"`@remote` is not"}, true},
+		"a type of another subgraph": {`extend type P @key(fields: "id") { id: ID! @external n: String! @id twin: P @hasInverse(field: twin) }
+type A { n: String! @id p: P }`, []string{"`@key` is not", "`@extends` is not", "`@external` is not", "Refused in the schema: a single field"}, true},
+		"@hasInverse without its field": {`type W { n: String! @id c: String @lambda }
+type A { n: String! @id w: W @hasInverse }`, []string{"`@lambda` is not", "The schema does not load"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Run(t.Context(), (&dgraph{health: healthy}).start(t), c.input, strings.NewReader(`{"query":"{ queryA { n } }"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, title := range c.blocks {
+				if r.find(title).Level != Blocks {
+					t.Errorf("no %q", title)
+				}
+			}
+			if len(r.level(Blocks)) != len(c.blocks) || (r.Requests != nil) != c.loads {
+				for _, f := range r.Findings {
+					t.Errorf("%+v", *f)
+				}
+			}
+		})
+	}
+}
+
 func TestAssessRefuses(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	defer gone.Close()

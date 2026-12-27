@@ -140,6 +140,9 @@ func NewLayout(m *model.Model) (*Layout, error) {
 		if t.Interface {
 			continue
 		}
+		if name == "uid_seq" || strings.HasPrefix(name, "pg_") {
+			return nil, &model.Refused{Type: name, Reason: "this name is taken: `uid_seq` by Kumigraph, and the ones that start with `pg_` by PostgreSQL"}
+		}
 		for _, f := range t.Fields {
 			if len(f.Name) > maxName || f.Name == "uid" && f.Kind != model.UID {
 				return nil, f.Refuse("this name cannot be a column")

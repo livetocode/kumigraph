@@ -4,6 +4,7 @@
  * Modified for Kumigraph: derived from dgraph-io/dgraph graphql/schema/schemagen.go
  * (commit 6c1f2b642395c6a7d61ac98668fa8d8585c33b55).
  * The keys of the authorization are fetched by the server, not here.
+ * A refused extension gives an error, and not a panic.
  */
 
 package schema
@@ -318,7 +319,7 @@ func NewHandler(input string, apolloServiceQuery bool) (Handler, error) {
 	// `extend type Query` is same as declaring `type Query`.
 	for _, ext := range doc.Extensions {
 		if ext.Name != "Query" && ext.Name != "Mutation" {
-			ext.Directives = append(ext.Directives, &ast.Directive{Name: "extends"})
+			ext.Directives = append(ext.Directives, &ast.Directive{Name: "extends", Position: ext.Position})
 		}
 	}
 	doc.Definitions = append(doc.Definitions, doc.Extensions...)

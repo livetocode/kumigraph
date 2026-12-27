@@ -300,6 +300,19 @@ invalid_schemas:
         },
       ]
 
+  - name: "An extension of a union is refused"
+    input: |
+      type B { n: String! @id }
+      union U = B
+      extend union U = B
+    errlist:
+      [
+        {
+          "message": "Type U; has the @extends directive, but it is not applicable on types of UNION kind.",
+          "locations": [{ "line": 3, "column": 14 }],
+        },
+      ]
+
   - name: union can't be used with @hasInverse, @search, @id
     input: |
       type X {

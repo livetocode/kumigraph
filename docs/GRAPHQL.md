@@ -458,4 +458,4 @@ Send the whole new schema to `/admin/schema`, or use `updateGQLSchema` on `/admi
 | **Look at these before migrating** | two operators on one field are refused; dates keep microseconds; some `@auth` rules are stricter |
 | **Better** | consistent inverse links; wider word search; conflicts retried; one SQL statement for each query; durable writes; transactional schema changes; `@cascade` and nested aggregates that Dgraph gets wrong |
 | **Not supported** | DQL, `@custom`, `@lambda`, `@default`, federation, vector search, filters on polygons, ACL and tenants |
-| **Limits of PostgreSQL** | `@search(by: [exact])` refuses a text above about 2,700 bytes once compressed; names of types have 63 characters at most |
+| **Limits of PostgreSQL** | `@search(by: [exact])` refuses a text above about 2,700 bytes once compressed; names of types have 63 characters at most, and cannot be `uid_seq` nor start with `pg_` |

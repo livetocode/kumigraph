@@ -110,6 +110,14 @@ func (r *Report) refusedDirectives(c *candidate) {
 		}
 		return left, drop
 	}
+	c.doc.Extensions = slices.DeleteFunc(c.doc.Extensions, func(d *ast.Definition) bool { // as Dgraph reads them
+		if d.Kind != ast.Object && d.Kind != ast.Interface || d.Name == "Query" || d.Name == "Mutation" {
+			return false
+		}
+		d.Directives = append(d.Directives, &ast.Directive{Name: "extends", Position: d.Position})
+		c.doc.Definitions = append(c.doc.Definitions, d)
+		return true
+	})
 	var drops [][2]string // at the end: a field that goes with a type may have a problem of its own
 	for _, d := range c.types() {
 		if d.Kind != ast.Object && d.Kind != ast.Interface {
@@ -154,7 +162,12 @@ func (c *candidate) remove(typ, field string) bool {
 		for _, d := range c.types() {
 			switch {
 			case x.field == "":
-				d.Types = slices.DeleteFunc(d.Types, func(n string) bool { return n == x.typ })
+				if len(d.Types) > 0 {
+					d.Types = slices.DeleteFunc(d.Types, func(n string) bool { return n == x.typ })
+					if len(d.Types) == 0 {
+						todo = append(todo, at{d.Name, ""}) // a union of nothing
+					}
+				}
 				d.Interfaces = slices.DeleteFunc(d.Interfaces, func(n string) bool { return n == x.typ })
 				for _, f := range d.Fields {
 					if d.Name != x.typ && f.Type.Name() == x.typ {
@@ -176,13 +189,16 @@ func (c *candidate) remove(typ, field string) bool {
 				}
 			}
 			for _, f := range d.Fields { // the other side of a relation stays, alone
-				if i := f.Directives.ForName("hasInverse"); i != nil && f.Type.Name() == x.typ && i.Arguments.ForName("field").Value.Raw == x.field {
-					f.Directives = slices.DeleteFunc(f.Directives, func(d *ast.Directive) bool { return d == i })
+				if i := f.Directives.ForName("hasInverse"); i != nil && f.Type.Name() == x.typ {
+					// without the argument, the schema is refused when it loads
+					if a := i.Arguments.ForName("field"); a != nil && a.Value.Raw == x.field {
+						f.Directives = slices.DeleteFunc(f.Directives, func(d *ast.Directive) bool { return d == i })
+					}
 				}
 			}
 		}
 		if x.field == "" {
-			gone := func(d *ast.Definition) bool { return d.Name == x.typ || d.Kind == ast.Union && len(d.Types) == 0 }
+			gone := func(d *ast.Definition) bool { return d.Name == x.typ }
 			n := len(c.types())
 			c.doc.Definitions, c.doc.Extensions = slices.DeleteFunc(c.doc.Definitions, gone), slices.DeleteFunc(c.doc.Extensions, gone)
 			if len(c.types()) < n {

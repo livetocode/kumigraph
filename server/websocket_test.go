@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/livetocode/kumigraph/postgres"
 	"github.com/livetocode/kumigraph/schema"
 )
 
@@ -236,6 +237,31 @@ func TestSharedSubscription(t *testing.T) {
 	c.hear("connection_ack")
 	c.say(`{"id":"1","type":"subscribe","payload":{"query":"subscription { queryT { owner } }"}}`)
 	c.hear(`error 1 [{"message":"unable to parse jwt token:token is malformed: token contains an invalid number of segments"}]`)
+}
+
+// A client is told of what any server of the database writes, and not only of the writes of the one that it is connected to.
+func TestSubscriptionOfAnotherServer(t *testing.T) {
+	s, url := serve(t, watched, nil)
+	other, err := New(watched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Store.Pool, err = postgres.Open(t.Context(), s.Store.Pool.Config().ConnString()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Store.Pool.Close)
+	if err := other.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	must(t, other, `mutation { addA(input: [{n: "x", v: 1}]) { numUids } }`)
+	c := dial(t, url, newProtocol)
+	c.say(`{"type":"connection_init"}`)
+	c.hear("connection_ack")
+	c.say(ask1)
+	c.hear(`next 1 {"data":{"getA":{"v":1}}}`)
+	must(t, other, `mutation { updateA(input: {filter: {n: {eq: "x"}}, set: {v: 2}}) { numUids } }`)
+	c.hear(`next 1 {"data":{"getA":{"v":2}}}`)
 }
 
 func TestSubscriptionLimit(t *testing.T) {
