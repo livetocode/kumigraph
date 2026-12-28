@@ -44,6 +44,9 @@ func (s *Store) Empty(ctx context.Context) (empty bool, err error) {
 func (s *Store) Adopt(ctx context.Context, input string) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		g := &migration{ctx: ctx, tx: tx}
+		if err := g.lock(0); err != nil {
+			return err
+		}
 		if err := g.catalog(); err != nil {
 			return err
 		}
@@ -132,9 +135,6 @@ func plain(typ string) string {
 }
 
 func (g *migration) save(version int64, input string) error {
-	if err := g.exec(schemaTable); err != nil {
-		return err
-	}
 	_, err := g.tx.Exec(g.ctx, "INSERT INTO kumigraph.schema (version, input) VALUES ($1, $2)", version+1, input)
 	return err
 }
@@ -151,7 +151,8 @@ func asideColumn(f *model.Field) string {
 	return short("-" + f.Predicate)
 }
 
-func (g *migration) run(version int64, input string) error {
+// lock waits for the change of schema of another server, and refuses to go on when version is not the last one any more.
+func (g *migration) lock(version int64) error {
 	if err := g.exec("SELECT pg_advisory_xact_lock(%d)", schemaLock); err != nil {
 		return err
 	}
@@ -164,6 +165,13 @@ func (g *migration) run(version int64, input string) error {
 	}
 	if current != version {
 		return ErrOldSchema
+	}
+	return nil
+}
+
+func (g *migration) run(version int64, input string) error {
+	if err := g.lock(version); err != nil {
+		return err
 	}
 	if err := g.catalog(); err != nil {
 		return err

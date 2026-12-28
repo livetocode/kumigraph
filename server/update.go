@@ -14,9 +14,24 @@ import (
 )
 
 // Start prepares the database. The schema that the database keeps wins; input, the one of a file, is only for a database
-// that has none, whose tables are then made, or checked when they exist.
+// that has none, whose tables are then made, or checked when they exist. Several servers may start together: one of them
+// does it, and the others wait, then find its schema.
 func (s *Server) Start(ctx context.Context) error {
 	given := s.input
+	err := s.start(ctx, given)
+	if errors.Is(err, postgres.ErrOldSchema) {
+		slog.InfoContext(ctx, "another server has just prepared the database")
+		err = s.start(ctx, given) // once is enough: the database has a schema now
+	}
+	return err
+}
+
+func (s *Server) start(ctx context.Context, given string) error {
+	// before the schema: the tables that another server makes meanwhile come with one
+	empty, err := s.Store.Empty(ctx)
+	if err != nil {
+		return err
+	}
 	if err := s.Refresh(ctx); err != nil {
 		return err
 	}
@@ -27,10 +42,7 @@ func (s *Server) Start(ctx context.Context) error {
 		s.build(ctx)
 		return nil
 	}
-	empty, err := s.Store.Empty(ctx)
 	switch {
-	case err != nil:
-		return err
 	case given == "" && !empty:
 		return errors.New("the database has tables and no schema: give the one that they were made for")
 	case given == "":

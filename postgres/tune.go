@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -72,8 +73,19 @@ func (s *Store) TuneTo(ctx context.Context, l *Layout, progress func(left []Inde
 	}
 	defer conn.Release()
 	// one server at a time: an index that another one is making looks like the rest of a failure
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", tuneLock); err != nil {
-		return Tuning{}, err
+	for locked := false; ; {
+		// not pg_advisory_lock: CREATE INDEX CONCURRENTLY waits for the statements in progress, and so for the ones that wait for it
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", tuneLock).Scan(&locked); err != nil {
+			return Tuning{}, err
+		}
+		if locked {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return Tuning{}, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	last := context.WithoutCancel(ctx)
 	defer func() { _, _ = conn.Exec(last, "SELECT pg_advisory_unlock($1)", tuneLock) }() // a lost connection gives it back

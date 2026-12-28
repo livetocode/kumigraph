@@ -32,6 +32,7 @@ flowchart LR
 ```
 
 A replica has no state of its own: the schema is in the database, with a version number. Replicas read that number every 2 seconds, and each write checks it.
+Replicas may start together on an empty database: one of them makes the tables under a lock of PostgreSQL, and the others wait for it, then use its schema.
 
 ### From a request to an answer
 
