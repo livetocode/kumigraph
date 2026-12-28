@@ -15,6 +15,9 @@ spec:
         app.kubernetes.io/component: server
       annotations:
         checksum/schema: {{ .Values.schema | sha256sum }}
+        {{- with .Values.auth.config }}
+        checksum/auth: {{ . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
     spec:
       {{- include "kumigraph.pod" . | nindent 6 }}
@@ -41,6 +44,12 @@ spec:
             {{- with .Values.whitelist }}
             - {{ printf "-whitelist=%s" . | quote }}
             {{- end }}
+            {{- if .Values.noWhitelist }}
+            - -no-whitelist
+            {{- end }}
+            {{- if .Values.auth.config }}
+            - -auth=/etc/kumigraph-auth/auth.yaml
+            {{- end }}
             {{- if .Values.schema }}
             - -schema=/etc/kumigraph/schema.graphql
             {{- end }}
@@ -54,6 +63,10 @@ spec:
             {{- include "kumigraph.database" . | nindent 12 }}
             {{- include "kumigraph.token" . | nindent 12 }}
             {{- if .Values.export.admin }}{{ include "kumigraph.pseudonyms" . | nindent 12 }}{{ end }}
+          {{- with .Values.auth.existingSecret }}
+          envFrom:
+            - secretRef: {name: {{ . | quote }}}
+          {{- end }}
           ports:
             - {name: http, containerPort: 8080}
           # The first start may have tables to change. PostgreSQL being away must not start the program again.
@@ -61,8 +74,11 @@ spec:
           livenessProbe: {httpGet: {path: "/health?live", port: http}, periodSeconds: 10, failureThreshold: 6}
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5, timeoutSeconds: 6}
           resources: {{ toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.schema .Values.export.admin }}
+          {{- if or .Values.schema .Values.auth.config .Values.export.admin }}
           volumeMounts:
+            {{- if .Values.auth.config }}
+            - {name: auth, mountPath: /etc/kumigraph-auth, readOnly: true}
+            {{- end }}
             {{- if .Values.schema }}
             - {name: schema, mountPath: /etc/kumigraph, readOnly: true}
             {{- end }}
@@ -70,8 +86,12 @@ spec:
             - {name: exports, mountPath: /exports}
             {{- end }}
           {{- end }}
-      {{- if or .Values.schema .Values.export.admin }}
+      {{- if or .Values.schema .Values.auth.config .Values.export.admin }}
       volumes:
+        {{- if .Values.auth.config }}
+        - name: auth
+          configMap: {name: {{ $name }}-auth}
+        {{- end }}
         {{- if .Values.schema }}
         - name: schema
           configMap: {name: {{ $name }}-schema}
@@ -117,4 +137,14 @@ metadata:
   labels: {{ include "kumigraph.labels" . | nindent 4 }}
 data:
   schema.graphql: {{ toYaml .Values.schema | nindent 4 }}
+{{- end }}
+{{- if .Values.auth.config }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-auth
+  labels: {{ include "kumigraph.labels" . | nindent 4 }}
+data:
+  auth.yaml: {{ toYaml .Values.auth.config | nindent 4 }}
 {{- end }}

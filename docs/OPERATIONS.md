@@ -27,11 +27,13 @@ helm install kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-ap
 | `image.repository`, `image.tag` | Another registry, such as a mirror of your company, or another version |
 | `replicas` | 2 by default. They follow each other's schema changes within 2 seconds |
 | `whitelist`, `adminToken.existingSecret` | Who can administer: the address **and** the token |
+| `auth.config`, `auth.existingSecret`, `noWhitelist` | [Authentication](AUTHENTICATION.md#kubernetes): API keys and OpenID Connect |
 | `schema` | Only for an empty database. The database then keeps the schema |
 | `extraArgs` | Options of the program, for example `["-timeout", "30s"]` |
 | `export.enabled`, `export.schedule`, `export.existingClaim` | An export on a volume, on a schedule. Nothing removes the old ones |
 | `export.anonymize.rules`, `export.anonymize.existingSecret` | [Anonymizes](#anonymize-for-development) the scheduled export, with [pseudonyms that do not change](#refresh-a-development-database) |
 | `export.admin` | Gives this volume to the servers too, for the mutation `export`. With several servers it must be `ReadWriteMany` |
+| `networkPolicy.enabled`, `networkPolicy.from` | [Only these pods](#who-can-connect) may connect. Off by default |
 | `relay.enabled`, `relay.dgraph` | The relay of a [migration](MIGRATION.md). Always one only |
 | `serviceMonitor.enabled`, `dashboards.enabled` | Prometheus and Grafana |
 
@@ -53,6 +55,8 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 | `-addr` | `127.0.0.1:8090`; `:8080` in the image | Where to listen |
 | `-admin-token`, or `KUMIGRAPH_ADMIN_TOKEN` | none | The token of the administration |
 | `-whitelist` | this machine | The addresses that may administer |
+| `-no-whitelist` | off | Administer from any address. Needs `-admin-token` or `-auth` |
+| `-auth` | none | A file that says who may send requests: API keys, OpenID Connect. See [Authentication](AUTHENTICATION.md) |
 | `-timeout` | 1 min | Time of a request |
 | `-slow` | 1 s | Over this time, a request goes to the log |
 | `-log-format`, `-log-level` | `text`, `info` | See [Logs](#logs). The relay has them too |
@@ -69,10 +73,32 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 
 - [ ] Put TLS in front: an ingress or a mesh. Kumigraph speaks HTTP.
 - [ ] Use TLS to PostgreSQL too: `sslmode=verify-full` in the URL.
-- [ ] Set an admin token, and a `-whitelist` as narrow as possible. Behind a proxy, the address that counts is the one of the proxy.
+- [ ] Set an admin token, or better [an identity for each admin](AUTHENTICATION.md), and a `-whitelist` as narrow as possible. Behind a proxy, the address that counts is the one of the proxy.
 - [ ] Do not publish `/metrics`, `/dashboard` and `/state`: they are open, like in Dgraph, and name your types. An ingress that only lets `/graphql` through is enough.
-- [ ] Without `@auth` in the schema, whoever reaches `/graphql` can read and write everything. Use `@auth` with `ClosedByDefault`, or keep the address private.
+- [ ] Without `@auth` in the schema, whoever reaches `/graphql` can read and write everything. Use `-auth` to let in only the ones that you know, `@auth` with `ClosedByDefault` for the rights on the data, or keep the address private.
+- [ ] In Kubernetes, say [which pods may connect](#who-can-connect). Without an ingress, the other pods of the cluster still can.
 - [ ] Give Kumigraph a role of its own in PostgreSQL. It owns its database, and needs nothing in the others.
+
+### Who can connect
+
+A service without an ingress is still open to every pod of the cluster, in all the namespaces. With a `NetworkPolicy`, only the ones that you name can connect:
+
+```yaml
+# the values of the chart
+networkPolicy:
+  enabled: true
+  from:
+    - podSelector: {matchLabels: {app: my-application}}  # in the same namespace
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+```
+
+- It is for the servers and for the relay, whose way to the servers stays open.
+- It looks at the pods, and not at the addresses: whoever may connect can also read `/metrics` and `/state`, and Prometheus can reach `/graphql`. [Authentication](AUTHENTICATION.md) makes the difference.
+- The chart refuses an empty list, that Kubernetes would take for everybody.
+- The network of the cluster has to apply the policies, and some do not, without a word. Check it from a pod that is not in the list: `wget -T 5 -qO- http://kumigraph.my-namespace:8080/health` must not answer.
+- A connection that was open before the policy may go on. After turning it on, restart the clients that must not connect any more.
+- `kubectl port-forward` often passes beside it: the rights on `pods/portforward` decide who can use it.
 
 ## Watch
 
@@ -127,6 +153,8 @@ One line for each event that is out of the ordinary, on the standard error. A no
 - `-log-format json` is for Loki, Elastic and the like; the chart uses it. The default, `text`, is for people. Durations are in seconds.
 - `-log-level`: `error` is something to repair, `warn` something to look at (a slow request, a refused administrator, a problem of the relay), `info` the life of the server (start, new schema, export). `debug` adds each request that fails.
 - **`request_id`** is the header `X-Request-Id` of the request, or a new name. The answer has the same header, so a client can give it to you. The relay sends it to both databases, and keeps it with its problems.
+- **`user`** is the ID of who sent the request, with [`-auth`](AUTHENTICATION.md). Never the name, the email, the key or the token.
+- **The administration** leaves a line `administration` for each `action`, done (`info`) or failed (`warn`): a new schema, a predicate that is deleted, an export and whether it was `anonymized`, its download, a profile, a request with `X-Kumigraph-Explain`. It has the address as `client`, and the `user`. What only reads, such as `getGQLSchema`, `state` or `task`, is at the level `debug`. The refusals have the line `refused`. With `-log-level warn`, only the failures and the refusals stay. An action of the command line (`-import`, `-export`, `-tune`) is not there: whoever runs it has the password of PostgreSQL.
 - **The data of the users is left out**: a slow request is written without its variables, and with `…` for the texts and numbers of its GraphQL. `true`, `false` and the values of an `enum` stay: they are words of the schema. To hide them too, send them as variables. The relay writes the kind of a problem; what differs is in `/relay/problems`.
   Two exceptions: `debug` writes the errors, which may quote a value, and a panic writes its message.
 

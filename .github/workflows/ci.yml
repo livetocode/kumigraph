@@ -60,4 +60,6 @@ jobs:
         run: |
           helm template kumigraph deploy/helm/kumigraph --set database.existingSecret=pg-app,relay.enabled=true,relay.dgraph=http://dgraph:8080 \
             --set export.enabled=true,export.admin=true,export.existingClaim=exports,serviceMonitor.enabled=true,dashboards.enabled=true \
-            --set "export.anonymize.rules=keep: {Book: [title]}" --set export.anonymize.existingSecret=pseudonyms >/dev/null
+            --set "export.anonymize.rules=keep: {Book: [title]}" --set export.anonymize.existingSecret=pseudonyms \
+            --set "auth.config=apiKeys: [{id: a\, keyEnv: KEY}]" --set auth.existingSecret=keys,noWhitelist=true \
+            --set networkPolicy.enabled=true,networkPolicy.from[0].podSelector.matchLabels.app=a >/dev/null

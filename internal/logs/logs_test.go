@@ -35,7 +35,7 @@ func TestQuery(t *testing.T) {
 
 func TestNamed(t *testing.T) {
 	var out bytes.Buffer
-	h, err := handler(&out, "json", "info")
+	h, err := Handler(&out, "json", "info")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestNamed(t *testing.T) {
 
 func TestOptions(t *testing.T) {
 	for _, o := range [][2]string{{"xml", "info"}, {"json", "loud"}} {
-		if _, err := handler(nil, o[0], o[1]); err == nil {
+		if _, err := Handler(nil, o[0], o[1]); err == nil {
 			t.Error(o)
 		}
 	}

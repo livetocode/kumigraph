@@ -15,6 +15,7 @@ import (
 	"github.com/dgraph-io/gqlparser/v2/parser"
 	_ "github.com/dgraph-io/gqlparser/v2/validator/rules" // the standard validation of the queries
 
+	"github.com/livetocode/kumigraph/identity"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/model"
 	"github.com/livetocode/kumigraph/plan"
@@ -38,6 +39,9 @@ type Server struct {
 	// and how many connections for them, 0 for no limit.
 	PollInterval     time.Duration
 	MaxSubscriptions int
+
+	// Auth wants to know who sends each request. nil for the rules of Dgraph only.
+	Auth *identity.Checker
 
 	persisted Persisted
 	metrics   *metrics

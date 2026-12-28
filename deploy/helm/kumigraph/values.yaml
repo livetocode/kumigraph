@@ -16,6 +16,14 @@ adminToken:
 # Addresses and networks that may administer, separated by commas, for example the one of the pods. Like Dgraph, nobody
 # else can, except from inside of the pod.
 whitelist: ""
+# Lets the servers be administered from any address: only the token or the identity counts, and one of them is required.
+# The relay does not change.
+noWhitelist: false
+
+# Who may send requests to the servers, see docs/AUTHENTICATION.md. Leave it empty while the relay is there.
+auth:
+  config: ""  # the text of the file (--set-file auth.config=auth.yaml): it has no secret
+  existingSecret: ""  # its keys are the variables that the apiKeys name in keyEnv
 
 # GraphQL schema of a new database. The database keeps it: later, send another one to /admin/schema.
 schema: ""
@@ -68,6 +76,17 @@ relay:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 1Gi}
+
+# Only these pods may connect to the servers and to the relay. Without it, any pod of the cluster can. The network of the
+# cluster has to apply the policies: not all do, and those say nothing. The relay may always connect to the servers.
+networkPolicy:
+  enabled: false
+  # Required: the peers of a NetworkPolicy, also Prometheus if it reads /metrics. The pods of the same namespace have a
+  # podSelector alone; for another namespace, add a namespaceSelector in the same entry. For example:
+  # - podSelector: {matchLabels: {app: my-application}}
+  # - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  #   podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+  from: []
 
 # Needs the Prometheus operator.
 serviceMonitor:

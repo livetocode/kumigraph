@@ -18,6 +18,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/postgres"
 	"github.com/livetocode/kumigraph/schema"
@@ -48,9 +49,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.allowCredentials(h)
 	h.Set("Content-Type", "application/json")
 	if r.Method == http.MethodOptions {
 		return
+	}
+	if s.closed() {
+		who, err := s.Auth.Identify(r.Context(), r.Header)
+		if err != nil {
+			unidentified(w, r, err)
+			return
+		}
+		r = r.WithContext(logs.WithUser(r.Context(), who.ID))
 	}
 	ctx, done := s.Store.Track(r.Context())
 	defer done()
@@ -71,6 +81,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resp.Extensions = &schema.Extensions{Explain: s.explain(ctx, rec, took, explain == "analyze")}
 	}
 	s.metrics.finish(ctx, rec, took, resp, s.Slow)
+	if c := resp.Header.Get(schema.CacheControlHeader); c != "" && s.closed() {
+		// a cache for everybody would answer those who have no identity
+		resp.Header.Set(schema.CacheControlHeader, strings.Replace(c, "public", "private", 1))
+	}
 	send(w, r, resp)
 }
 

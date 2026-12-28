@@ -4,6 +4,6 @@ GraphQL: http://{{ $name }}.{{ .Release.Namespace }}:{{ .Values.service.port }}/
 Relay:   http://{{ $name }}-relay.{{ .Release.Namespace }}:8080 instead of Dgraph, state on /relay/status
 Kumigraph must have the data of Dgraph first: see docs/RELAY.md.
 {{- end }}
-{{- if not .Values.whitelist }}
+{{- if not (or .Values.whitelist .Values.noWhitelist) }}
 /admin, /alter{{ if .Values.relay.enabled }} and /relay/...{{ end }} only answer from inside of the pods: give whitelist to open them.
 {{- end }}

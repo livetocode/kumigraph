@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/livetocode/kumigraph/identity"
+	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/schema"
 )
 
@@ -29,6 +32,7 @@ const (
 const (
 	badMessage   websocket.StatusCode = 4400
 	unauthorized websocket.StatusCode = 4401
+	forbidden    websocket.StatusCode = 4403 // the library graphql-ws connects again after it, and may take a new token first
 	noProtocol   websocket.StatusCode = 4406
 	tooLate      websocket.StatusCode = 4408
 	sameID       websocket.StatusCode = 4409
@@ -64,6 +68,11 @@ type socket struct {
 	header http.Header
 	begun  atomic.Bool // the client said something
 	ready  bool        // it sent connection_init
+
+	known  atomic.Bool // the server knows who it is, or does not ask
+	expiry *time.Timer // of the identity, if it has one
+	user   string      // its ID
+	client string      // the address
 
 	mu      sync.Mutex
 	running map[string]*operation
@@ -125,13 +134,19 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(maxMessage)
 	ctx, cancel := context.WithCancel(r.Context())
-	k := &socket{server: s, conn: conn, ctx: ctx, old: conn.Subprotocol() == oldProtocol, header: r.Header.Clone(), running: map[string]*operation{}}
+	k := &socket{server: s, conn: conn, ctx: ctx, old: conn.Subprotocol() == oldProtocol, header: r.Header.Clone(), client: r.RemoteAddr, running: map[string]*operation{}}
+	k.known.Store(!s.closed())
 	defer k.all.Wait()
 	defer cancel()
+	defer func() {
+		if k.expiry != nil {
+			k.expiry.Stop()
+		}
+	}()
 	// a client connects again after this code, maybe to another server
 	defer context.AfterFunc(s.life, func() { _ = conn.Close(websocket.StatusGoingAway, "the server stops") })()
 	defer time.AfterFunc(firstWait, func() {
-		if !k.begun.Load() {
+		if !k.begun.Load() || !k.known.Load() {
 			_ = conn.Close(tooLate, "Connection initialisation timeout")
 		}
 	}).Stop()
@@ -220,6 +235,9 @@ func (k *socket) answerNew(m *message) (websocket.StatusCode, string) {
 		if err := k.init(m.Payload); err != nil {
 			return badMessage, err.Error()
 		}
+		if err := k.identify(); err != nil {
+			return forbidden, err.Error()
+		}
 		k.send("", "connection_ack", nil)
 	case "ping":
 		k.send("", "pong", m.Payload)
@@ -258,11 +276,21 @@ func (k *socket) answerOld(m *message) (websocket.StatusCode, string) {
 			k.send("", "connection_error", said(err))
 			break
 		}
+		if err := k.identify(); err != nil {
+			k.send("", "connection_error", said(err))
+			return forbidden, err.Error()
+		}
 		k.send("", "connection_ack", nil)
 	case "start":
 		if m.ID == "" {
 			k.send("", "connection_error", said(errors.New("missing ID for start operation")))
 			break
+		}
+		if !k.known.Load() { // this protocol may start without connection_init
+			if err := k.identify(); err != nil {
+				k.send("", "connection_error", said(err))
+				return forbidden, err.Error()
+			}
 		}
 		req, err := k.request(m)
 		if err != nil {
@@ -302,6 +330,31 @@ func (k *socket) init(payload json.RawMessage) error {
 	return nil
 }
 
+// identify finds who the client is, from the headers that it has now. The connection ends with its token.
+func (k *socket) identify() error {
+	if !k.server.closed() {
+		return nil
+	}
+	who, err := k.server.Auth.Identify(k.ctx, k.header)
+	if err != nil {
+		slog.WarnContext(k.ctx, "refused", "path", "/graphql", "client", k.client, "error", err)
+		var refusal *identity.Refusal
+		if errors.As(err, &refusal) {
+			err = errors.New(refusal.Reason)
+		}
+		return err
+	}
+	if k.expiry != nil {
+		k.expiry.Stop()
+	}
+	if !who.Expiry.IsZero() {
+		k.expiry = time.AfterFunc(time.Until(who.Expiry), func() { k.close(forbidden, "the token expired") })
+	}
+	k.user = who.ID
+	k.known.Store(true)
+	return nil
+}
+
 func (k *socket) request(m *message) (*schema.Request, error) {
 	req := &schema.Request{}
 	d := json.NewDecoder(bytes.NewReader(m.Payload))
@@ -315,6 +368,7 @@ func (k *socket) request(m *message) (*schema.Request, error) {
 
 func (k *socket) start(id string, req *schema.Request) {
 	ctx, stop := context.WithCancel(k.ctx)
+	ctx = logs.WithUser(ctx, k.user)
 	o := &operation{stop: stop, done: make(chan struct{})}
 	k.mu.Lock()
 	k.running[id] = o

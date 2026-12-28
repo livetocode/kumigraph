@@ -4,7 +4,7 @@
  * Modified for Kumigraph: derived from dgraph-io/dgraph graphql/authorization/auth.go
  * (commit 6c1f2b642395c6a7d61ac98668fa8d8585c33b55). The token comes from the HTTP headers instead of the gRPC metadata,
  * the RSA key is read with the schema, the sets of keys are safe for concurrent requests and are read again for a key that
- * they do not have, and a token without audience can be refused.
+ * they do not have, a token without audience can be refused, and the sets of keys also serve other tokens (Keys).
  */
 
 // Package authorization reads the line Dgraph.Authorization of a schema, and checks the tokens of the requests.
@@ -340,26 +340,9 @@ func (a *AuthMeta) validateThroughJWKUrl(ctx context.Context, jwtStr string) (*j
 			jwtStr,
 			&CustomClaims{authMeta: a},
 			func(token *jwt.Token) (interface{}, error) {
-				kid, _ := token.Header["kid"].(string)
-				if kid == "" {
-					return nil, errors.Errorf("kid not present in JWT")
-				}
-
-				set, err := a.keys(ctx, i, kid)
-				if err != nil {
-					return nil, errors.Wrap(err, "while refreshing JWK from the URL")
-				}
-				for _, k := range set.Key(kid) {
-					if k.Use == "enc" { // that one is not for signatures
-						continue
-					}
-					if k.Algorithm == "" || k.Algorithm == token.Method.Alg() { // a key may be for one algorithm only
-						return k.Key, nil
-					}
-				}
-				return nil, errors.Errorf("Invalid kid")
+				return a.key(ctx, i, token)
 			},
-			jwt.WithValidMethods(publicMethods), // a key that everybody can read cannot be a secret
+			jwt.WithValidMethods(PublicMethods), // a key that everybody can read cannot be a secret
 		)
 		if err == nil {
 			return token, nil
@@ -369,8 +352,52 @@ func (a *AuthMeta) validateThroughJWKUrl(ctx context.Context, jwtStr string) (*j
 	return nil, last
 }
 
-// publicMethods are the ones whose key can be at an address.
-var publicMethods = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
+// key finds the key of a token in the set i.
+func (a *AuthMeta) key(ctx context.Context, i int, token *jwt.Token) (any, error) {
+	kid, _ := token.Header["kid"].(string)
+	if kid == "" {
+		return nil, errors.Errorf("kid not present in JWT")
+	}
+	set, err := a.keys(ctx, i, kid)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
+	}
+	for _, k := range set.Key(kid) {
+		if k.Use == "enc" { // that one is not for signatures
+			continue
+		}
+		if k.Algorithm == "" || k.Algorithm == token.Method.Alg() { // a key may be for one algorithm only
+			return k.Key, nil
+		}
+	}
+	return nil, errors.Errorf("Invalid kid")
+}
+
+// ErrKeysUnavailable says that a token cannot be checked now, which does not mean that it is wrong.
+var ErrKeysUnavailable = errors.New("while refreshing JWK from the URL")
+
+// Keys are the public keys at an address, for tokens that a schema does not describe.
+type Keys struct{ meta *AuthMeta }
+
+// NewKeys reads nothing yet.
+func NewKeys(address string, client *http.Client) *Keys {
+	return &Keys{&AuthMeta{JWKUrls: []string{address}, httpClient: client, expiryTime: make([]time.Time, 1),
+		readTime: make([]time.Time, 1), jwkSet: make([]*jose.JSONWebKeySet, 1)}}
+}
+
+// Fetch reads the keys, unless they are there.
+func (k *Keys) Fetch(ctx context.Context) error {
+	_, err := k.meta.keys(ctx, 0, "")
+	return err
+}
+
+// Of finds the key of a token. The token must have one of PublicMethods.
+func (k *Keys) Of(ctx context.Context, token *jwt.Token) (any, error) {
+	return k.meta.key(ctx, 0, token)
+}
+
+// PublicMethods are the ones whose key can be at an address.
+var PublicMethods = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
 
 // reread is how long an unknown key waits before the set is read again: anybody can invent one.
 const reread = time.Minute

@@ -22,7 +22,7 @@ func Flags() (start func()) {
 	format := flag.String("log-format", "text", "text, or json for a program that collects the logs")
 	level := flag.String("log-level", "info", "the least level to write: debug, info, warn or error. debug adds each request that fails, with its error, which may hold values")
 	return func() {
-		h, err := handler(os.Stderr, *format, *level)
+		h, err := Handler(os.Stderr, *format, *level)
 		if err != nil {
 			Fatal(err.Error())
 		}
@@ -31,7 +31,8 @@ func Flags() (start func()) {
 	}
 }
 
-func handler(w io.Writer, format, level string) (slog.Handler, error) {
+// Handler writes the log of a program to w.
+func Handler(w io.Writer, format, level string) (slog.Handler, error) {
 	o := &slog.HandlerOptions{}
 	var least slog.Level
 	if err := least.UnmarshalText([]byte(level)); err != nil {
@@ -56,15 +57,22 @@ func Fatal(message string, fields ...any) {
 // Seconds is d as the log has it, to the millisecond.
 func Seconds(d time.Duration) float64 { return math.Round(d.Seconds()*1000) / 1000 }
 
-type nameKey struct{}
+type (
+	nameKey struct{}
+	userKey struct{}
+)
 
-// named adds the name of the request that the context comes from.
+// named adds the name of the request that the context comes from, and the ID of who sent it.
 type named struct{ slog.Handler }
 
 func (n named) Handle(ctx context.Context, r slog.Record) error {
 	if name, ok := ctx.Value(nameKey{}).(string); ok {
 		r = r.Clone()
 		r.AddAttrs(slog.String("request_id", name))
+	}
+	if id, ok := ctx.Value(userKey{}).(string); ok {
+		r = r.Clone()
+		r.AddAttrs(slog.String("user", id))
 	}
 	return n.Handler.Handle(ctx, r)
 }
@@ -89,6 +97,14 @@ func Named(next http.Handler) http.Handler {
 // With is the context of a request that has this name.
 func With(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, nameKey{}, name)
+}
+
+// WithUser is the context of a request that id sends. It is empty when nobody asked who it is.
+func WithUser(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, userKey{}, id)
 }
 
 // valid refuses what would fill the log, or hide something in it.

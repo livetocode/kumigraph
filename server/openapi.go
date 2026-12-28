@@ -25,7 +25,7 @@ func openapi() ([]byte, error) {
 
 // describe answers /openapi.json. It has nothing of the data nor of the schema, so everybody may read it.
 func (a *Admin) describe(w http.ResponseWriter, _ *http.Request) {
-	cors(w)
+	a.cors(w)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(a.openapi) // the client is gone
 }

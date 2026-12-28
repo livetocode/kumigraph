@@ -99,6 +99,7 @@ A schema that asks for something that is not supported is refused, with its name
 |---|---|
 | [Quick start](docs/QUICKSTART.md) | From nothing to a first query |
 | [GraphQL reference](docs/GRAPHQL.md) | Schema, queries, mutations and security, with every difference from Dgraph |
+| [Authentication](docs/AUTHENTICATION.md) | API keys, OpenID Connect and Microsoft Entra ID, and who may administer |
 | [Migrating from Dgraph](docs/MIGRATION.md) | Check, copy, compare, switch, with a way back at each step |
 | [Day 2 operations](docs/OPERATIONS.md) | Install, configure, secure, watch, diagnose, back up, export, anonymize, upgrade |
 | [Architecture](docs/ARCHITECTURE.md) | How it is made, and why |

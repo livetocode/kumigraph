@@ -18,33 +18,37 @@ import (
 // download sends the files of an export that /admin made, in a tar: GET /admin/export?task=0x1. Dgraph has nothing like it,
 // so the errors have their own status, and a program that keeps the answer in a file sees them.
 func (a *Admin) download(w http.ResponseWriter, r *http.Request) {
-	if err := a.Refuses(r); err != nil {
-		slog.WarnContext(r.Context(), "refused", "path", r.URL.Path, "client", r.RemoteAddr, "error", err)
-		status(w, http.StatusUnauthorized, "ErrorUnauthorized", err.Error())
+	user, ok := a.administrator(w, r, http.StatusUnauthorized)
+	if !ok {
 		return
 	}
+	ctx := admitted(r.Context(), r.RemoteAddr, user)
 	if r.Method != http.MethodGet {
 		status(w, http.StatusMethodNotAllowed, "ErrorInvalidMethod", "Invalid method")
 		return
 	}
+	refuse := func(code int, kind, why string) {
+		audit(ctx, slog.LevelInfo, "downloadExport", errors.New(why), "task", r.URL.Query().Get("task"))
+		status(w, code, kind, why)
+	}
 	id, err := taskID(r.URL.Query().Get("task"))
 	if err != nil {
-		status(w, http.StatusBadRequest, "ErrorInvalidRequest", err.Error())
+		refuse(http.StatusBadRequest, "ErrorInvalidRequest", err.Error())
 		return
 	}
-	t, err := a.Store.Task(r.Context(), id)
+	t, err := a.Store.Task(ctx, id)
 	switch {
 	case err != nil:
-		status(w, http.StatusInternalServerError, "Error", err.Error())
+		refuse(http.StatusInternalServerError, "Error", err.Error())
 		return
 	case t.Status == "":
-		status(w, http.StatusNotFound, "Error", unknownTask(id).Error())
+		refuse(http.StatusNotFound, "Error", unknownTask(id).Error())
 		return
 	case t.Status == postgres.TaskRunning:
-		status(w, http.StatusConflict, "Error", fmt.Sprintf("export %#x is not finished", id))
+		refuse(http.StatusConflict, "Error", fmt.Sprintf("export %#x is not finished", id))
 		return
 	case t.Status != postgres.TaskSuccess:
-		status(w, http.StatusNotFound, "Error", fmt.Sprintf("export %#x failed: it has no files", id))
+		refuse(http.StatusNotFound, "Error", fmt.Sprintf("export %#x failed: it has no files", id))
 		return
 	}
 	files, err := openAll(t.Result)
@@ -53,15 +57,16 @@ func (a *Admin) download(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, fs.ErrNotExist) {
 			code, why = http.StatusNotFound, fmt.Sprintf("the files of export %#x are not here: they were removed, or they are on another server that does not share its directory", id)
 		}
-		status(w, code, "Error", why)
+		refuse(code, "Error", why)
 		return
 	}
+	audit(ctx, slog.LevelInfo, "downloadExport", nil, "task", fmt.Sprintf("%#x", id)) // before: a client that leaves has a part of it
 	defer closeAll(files)
 	name := filepath.Base(t.Result)
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".tar"))
 	if err := writeTar(&patient{w, http.NewResponseController(w)}, name, files); err != nil {
-		slog.ErrorContext(r.Context(), "sending an export", "task", fmt.Sprintf("%#x", id), "error", err)
+		slog.ErrorContext(ctx, "sending an export", "task", fmt.Sprintf("%#x", id), "error", err)
 		panic(http.ErrAbortHandler) // the client must not take a part for the whole
 	}
 }

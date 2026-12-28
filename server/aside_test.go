@@ -17,6 +17,7 @@ func TestIndexesAreNotSetAside(t *testing.T) {
 
 	// a database of an older version, where the index went aside, is repaired by the next change of schema
 	s := open(t, into)
+	s.Wait() // or its indexes would be made at the same time as the ones below
 	for _, sql := range []string{`DROP INDEX "Note.code.btree"`, `ALTER TABLE "Note" ADD COLUMN "-Note.code" text`, `CREATE UNIQUE INDEX "Note.code.btree" ON "Note" ("-Note.code")`} {
 		if _, err := s.Store.Pool.Exec(t.Context(), sql); err != nil {
 			t.Fatal(err)

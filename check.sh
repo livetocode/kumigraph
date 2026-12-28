@@ -24,7 +24,7 @@ export TEST_DATABASE_URL CI=1
 
 profile=$bin/cover.out
 packages=$(go list ./...)
-covered=$(echo "$packages" | grep -vE '/(compat|compat/auth|compat/rdf|compat/subscription|testdb|bench)$' | paste -sd, -)
+covered=$(echo "$packages" | grep -vE '/(compat|compat/auth|compat/rdf|compat/subscription|testdb|testoidc|bench)$' | paste -sd, -)
 tests=0
 # shellcheck disable=SC2086 # a list
 go test -race -count=1 -p 2 -timeout 5m -coverpkg="$covered" -coverprofile="$profile" $packages || tests=$?

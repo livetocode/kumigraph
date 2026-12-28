@@ -22,6 +22,7 @@ import (
 
 	"github.com/livetocode/kumigraph/anonymize"
 	"github.com/livetocode/kumigraph/assess"
+	"github.com/livetocode/kumigraph/identity"
 	"github.com/livetocode/kumigraph/internal/logs"
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/postgres"
@@ -47,6 +48,8 @@ func main() {
 	tune := flag.Bool("tune", false, "make the indexes as -indexes says, and stop; a running server goes on")
 	token := flag.String("admin-token", "", "token that /admin and /alter want in the header X-Dgraph-AuthToken, or KUMIGRAPH_ADMIN_TOKEN in the environment; with -assess, the one that Dgraph wants")
 	whitelist := flag.String("whitelist", "", "addresses and networks that may use /admin and /alter, separated by commas; this machine always may")
+	anyAddress := flag.Bool("no-whitelist", false, "administer from any address: only what -admin-token or -auth asks for counts, and one of them is needed")
+	authFile := flag.String("auth", "", "file that says who may send requests (YAML): API keys, and tokens of OpenID Connect; see docs/AUTHENTICATION.md. Without it, like Dgraph: only -admin-token and -whitelist, and the rules of @auth")
 	recut := flag.Bool("recut", false, "cut again the words of the searches by term and fulltext, after a new version of Kumigraph changed them, and stop")
 	timeout := flag.Duration("timeout", time.Minute, "how long a request may last, 0 for no limit")
 	poll := flag.Duration("poll-interval", time.Second, "how often the queries of the subscriptions are asked again, if something was written; like poll-interval of Dgraph")
@@ -82,6 +85,19 @@ func main() {
 	}
 	allowed, err := server.ParseAllowed(*whitelist)
 	check(err)
+	if *anyAddress && *whitelist != "" {
+		logs.Fatal("-no-whitelist and -whitelist say the opposite of each other")
+	}
+	if *anyAddress && *token == "" && *authFile == "" {
+		logs.Fatal("-no-whitelist needs -admin-token or -auth, or anybody could change the schema and delete data")
+	}
+	var auth *identity.Checker
+	if *authFile != "" {
+		text, err := os.ReadFile(*authFile)
+		check(err)
+		auth, err = identity.Read(text, *token, os.Getenv)
+		check(err)
+	}
 	var input []byte
 	if *schemaFile != "" {
 		input, err = os.ReadFile(*schemaFile)
@@ -174,11 +190,16 @@ func main() {
 	s.Timeout, s.MaxBody, s.Slow, s.Follow = *timeout, *maxBody<<20, *slow, *follow
 	s.PollInterval, s.MaxSubscriptions = *poll, *maxSubscriptions
 	s.Store.Limits = postgres.Limits{Answer: *maxAnswer << 20, Answers: 2 * *maxAnswer << 20, Nodes: *maxNodes}
+	if s.Auth = auth; auth != nil {
+		for _, err := range auth.Warm(ctx) {
+			slog.Error(err.Error()) // the rest works, and the provider may come back
+		}
+	}
 	check(s.Start(ctx))
 	check(s.Store.ReadSizes(ctx))
 	admin, err := server.NewAdmin(s)
 	check(err)
-	admin.Token, admin.Allowed, admin.ExportDir = *token, allowed, *exportDir
+	admin.Token, admin.Allowed, admin.AnyAddress, admin.ExportDir = *token, allowed, *anyAddress, *exportDir
 	admin.AnonymizeKey = *secret
 	// a client that sends nothing, or does not read its answer, must not hold a connection for ever
 	h := &http.Server{Addr: *addr, Handler: admin.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 5 * time.Minute}

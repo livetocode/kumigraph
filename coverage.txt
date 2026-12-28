@@ -4,6 +4,7 @@ authorization 91
 cmd/kumigraph 0
 cmd/record 70
 cmd/relay 0
+identity 90
 internal/x 80
 internal/logs 80
 model 93

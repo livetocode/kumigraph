@@ -8,17 +8,21 @@ info:
     introspection of GraphQL, on /graphql and on /admin, or read `generatedSchema` of `getGQLSchema` on /admin.
 
     Like Dgraph, most addresses answer 200 with a list `errors` when they refuse.
+
+    With `-auth`, /graphql and the administration want an API key or a token of OpenID Connect. They answer 401 without a
+    valid one, 403 to those who may not administer, and 503 while the provider of the tokens cannot be reached.
   license: {name: Apache 2.0, url: "https://www.apache.org/licenses/LICENSE-2.0"}
 servers: [{url: /}]
 tags:
   - {name: data}
-  - {name: administration, description: "Only from the machine itself and from the addresses of -whitelist, with the token when there is one."}
+  - {name: administration, description: "Only from the machine itself and from the addresses of -whitelist, with the token when there is one. With -auth: for the admins of its file."}
   - {name: monitoring}
 paths:
   /graphql:
     get:
       tags: [data]
       operationId: queryByAddress
+      security: [{}, {apiKey: []}, {bearer: []}, {adminToken: []}]
       summary: A GraphQL request in the address
       description: "With `Upgrade: websocket`, it opens a connection for the subscriptions, with the protocol `graphql-transport-ws` or `graphql-ws`."
       parameters:
@@ -29,9 +33,13 @@ paths:
         - {$ref: "#/components/parameters/Explain"}
       responses:
         "200": {$ref: "#/components/responses/GraphQL"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
     post:
       tags: [data]
       operationId: query
+      security: [{}, {apiKey: []}, {bearer: []}, {adminToken: []}]
       summary: A query or a mutation in GraphQL
       description: |
         The rules of `@auth` read a JWT from the header that `Dgraph.Authorization` names in the schema.
@@ -41,6 +49,9 @@ paths:
       requestBody: {$ref: "#/components/requestBodies/GraphQL"}
       responses:
         "200": {$ref: "#/components/responses/GraphQL"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /admin:
     post:
       tags: [administration]
@@ -51,7 +62,7 @@ paths:
 
         `export` starts an export on the server that receives it, and answers with a task. With `anonymizeRules`, the values
         are anonymized with these rules, in the YAML of `-anonymize`. The option `anonymous` is something else: the access to S3.
-      security: [{adminToken: []}]
+      security: [{adminToken: []}, {apiKey: []}, {bearer: []}]
       requestBody:
         required: true
         content:
@@ -66,49 +77,61 @@ paths:
           application/graphql: {schema: {type: string}}
       responses:
         "200": {$ref: "#/components/responses/GraphQL"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /admin/export:
     get:
       tags: [administration]
       operationId: downloadExport
       summary: The files of an export
       description: A tar with the data and the schemas. The server must see the files; several servers need a shared directory.
-      security: [{adminToken: []}]
+      security: [{adminToken: []}, {apiKey: []}, {bearer: []}]
       parameters:
         - {name: task, in: query, required: true, description: The taskId of the mutation export., schema: {type: string}, example: "0x1"}
       responses:
         "200": {description: The files, content: {application/x-tar: {schema: {type: string, format: binary}}}}
         "400": {$ref: "#/components/responses/Refused"}
         "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
         "404": {$ref: "#/components/responses/Refused"}
         "409": {$ref: "#/components/responses/Refused"}
         "500": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /admin/schema:
     post:
       tags: [administration]
       operationId: updateSchema
       summary: Replaces the GraphQL schema
       description: The data of the fields that are not there any more is set aside, and found again when they come back.
-      security: [{adminToken: []}]
+      security: [{adminToken: []}, {apiKey: []}, {bearer: []}]
       requestBody: {$ref: "#/components/requestBodies/Schema"}
       responses:
         "200": {$ref: "#/components/responses/Done"}
         "400": {$ref: "#/components/responses/Refused"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /admin/schema/validate:
     post:
       tags: [administration]
       operationId: validateSchema
       summary: Checks a GraphQL schema, without using it
-      description: Open to everybody, like in Dgraph.
+      description: Open to everybody, like in Dgraph, unless the server has -auth.
+      security: [{}, {adminToken: []}, {apiKey: []}, {bearer: []}]
       requestBody: {$ref: "#/components/requestBodies/Schema"}
       responses:
         "200": {$ref: "#/components/responses/Refused"}
         "400": {$ref: "#/components/responses/Refused"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /alter:
     post:
       tags: [administration]
       operationId: dropPredicate
       summary: Deletes the data of a field for ever
-      security: [{adminToken: []}]
+      security: [{adminToken: []}, {apiKey: []}, {bearer: []}]
       requestBody:
         required: true
         content:
@@ -117,6 +140,33 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/Done"}
         "400": {$ref: "#/components/responses/Refused"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "403": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
+  /whoami:
+    get:
+      tags: [monitoring]
+      operationId: whoami
+      summary: What the server understood of the key or of the token
+      security: [{apiKey: []}, {bearer: []}, {adminToken: []}]
+      responses:
+        "200":
+          description: The one who asks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  username: {type: string}
+                  displayName: {type: string}
+                  email: {type: string}
+                  issuer: {type: string, description: Of a token}
+                  superadmin: {type: boolean}
+                  admin: {type: boolean, description: "A superadmin, or one of the list admins"}
+        "401": {$ref: "#/components/responses/Refused"}
+        "404": {$ref: "#/components/responses/Refused"}
+        "503": {$ref: "#/components/responses/Refused"}
   /health:
     get:
       tags: [monitoring]
@@ -175,6 +225,8 @@ components:
       in: header
       name: X-Dgraph-AuthToken
       description: The token of the administration, when the server has one.
+    apiKey: {type: apiKey, in: header, name: X-API-Key, description: "With -auth."}
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT, description: "With -auth: a token of OpenID Connect."}
   parameters:
     Explain:
       name: X-Kumigraph-Explain

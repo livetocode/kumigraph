@@ -57,6 +57,8 @@ type Guard struct {
 	Token string
 	// Allowed are the addresses that may administer, besides the machine itself.
 	Allowed []netip.Prefix
+	// AnyAddress stops looking at the addresses: only for a server that asks for a token or for an identity.
+	AnyAddress bool
 }
 
 // NewAdmin administers s.
@@ -90,22 +92,25 @@ func (a *Admin) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
 		if mode := r.Header.Get(explainHeader); mode != "" {
-			if err := a.Refuses(r); err != nil {
-				status(w, http.StatusOK, "ErrorUnauthorized", err.Error())
+			id, ok := a.administrator(w, r, http.StatusOK)
+			if !ok {
 				return
 			}
-			r = r.WithContext(context.WithValue(r.Context(), explainKey{}, mode))
+			ctx := admitted(r.Context(), r.RemoteAddr, id)
+			audit(ctx, slog.LevelInfo, "explain", nil, "mode", mode)
+			r = r.WithContext(context.WithValue(ctx, explainKey{}, mode))
 		}
 		a.ServeHTTP(w, r)
 	})
 	metrics := promhttp.HandlerFor(a.metrics.registry, promhttp.HandlerOpts{})
 	mux.Handle("/metrics", metrics)
 	mux.Handle("/debug/prometheus_metrics", metrics) // the address that Dgraph has
-	mux.Handle("/debug/pprof/", a.guarded(pprof.Index))
-	mux.Handle("/debug/pprof/profile", a.guarded(pprof.Profile))
-	mux.Handle("/debug/pprof/trace", a.guarded(pprof.Trace))
+	mux.Handle("/debug/pprof/", a.guarded(audited(pprof.Index)))
+	mux.Handle("/debug/pprof/profile", a.guarded(audited(pprof.Profile)))
+	mux.Handle("/debug/pprof/trace", a.guarded(audited(pprof.Trace)))
 	mux.HandleFunc("/health", a.health)
 	mux.HandleFunc("/dashboard", dashboard.ServeHTTP)
+	mux.HandleFunc("/whoami", a.whoami)
 	mux.HandleFunc("/openapi.json", a.describe)
 	mux.HandleFunc("/state", a.state)
 	mux.HandleFunc("/probe/graphql", a.probe)
@@ -137,12 +142,13 @@ func success(w http.ResponseWriter) {
 // write ignores the errors: the client is gone.
 func write(w io.Writer, v any) { _ = json.NewEncoder(w).Encode(v) }
 
-func cors(w http.ResponseWriter) {
+func (a *Admin) cors(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", x.AccessControlAllowedHeaders)
 	h.Set("Access-Control-Allow-Credentials", "true")
+	a.allowCredentials(h)
 }
 
 // Refuses returns why a request may not administer, or nil.
@@ -150,6 +156,13 @@ func (a *Guard) Refuses(r *http.Request) error {
 	if a.Token != "" && subtle.ConstantTimeCompare([]byte(a.Token), []byte(r.Header.Get("X-Dgraph-AuthToken"))) != 1 {
 		//nolint:staticcheck // the words of Dgraph
 		return errors.New("Invalid X-Dgraph-AuthToken")
+	}
+	return a.refusesAddress(r)
+}
+
+func (a *Guard) refusesAddress(r *http.Request) error {
+	if a.AnyAddress {
+		return nil
 	}
 	from, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
@@ -164,16 +177,13 @@ func (a *Guard) Refuses(r *http.Request) error {
 
 func (a *Admin) guarded(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cors(w)
+		a.cors(w)
 		if r.Method == http.MethodOptions {
 			return
 		}
-		if err := a.Refuses(r); err != nil {
-			slog.WarnContext(r.Context(), "refused", "path", r.URL.Path, "client", r.RemoteAddr, "error", err)
-			status(w, http.StatusOK, "ErrorUnauthorized", err.Error()) // 200, like Dgraph: its clients read the errors
-			return
+		if id, ok := a.administrator(w, r, http.StatusOK); ok { // 200, like Dgraph: its clients read the errors
+			next(w, r.WithContext(admitted(r.Context(), r.RemoteAddr, id)))
 		}
-		next(w, r)
 	})
 }
 
@@ -199,7 +209,9 @@ func (a *Admin) postSchema(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Update(r.Context(), input); err != nil {
+	err := a.Update(r.Context(), input)
+	audit(r.Context(), slog.LevelInfo, "updateGQLSchema", err)
+	if err != nil {
 		status(w, http.StatusOK, "Error", "resolving updateGQLSchema failed because "+err.Error())
 		return
 	}
@@ -207,6 +219,11 @@ func (a *Admin) postSchema(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) validate(w http.ResponseWriter, r *http.Request) {
+	if a.Auth != nil { // in Dgraph it is open
+		if _, ok := a.administrator(w, r, http.StatusOK); !ok {
+			return
+		}
+	}
 	input, ok := a.body(w, r)
 	if !ok {
 		return
@@ -230,23 +247,25 @@ func (a *Admin) alter(w http.ResponseWriter, r *http.Request) {
 	d := json.NewDecoder(strings.NewReader(body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&op); err != nil || op.DropAttr+op.DropAttr2 == "" {
-		status(w, http.StatusOK, "Error", `Kumigraph only accepts {"drop_attr": "Type.field"} here: send a GraphQL schema to /admin/schema`)
+		err = errors.New(`Kumigraph only accepts {"drop_attr": "Type.field"} here: send a GraphQL schema to /admin/schema`) //nolint:staticcheck // a name
+		audit(r.Context(), slog.LevelInfo, "alter", err)
+		status(w, http.StatusOK, "Error", err.Error())
 		return
 	}
 	pred := op.DropAttr + op.DropAttr2
 	a.mu.RLock()
 	err := a.Store.DropPredicate(r.Context(), pred)
 	a.mu.RUnlock()
+	audit(r.Context(), slog.LevelInfo, "drop_attr", err, "predicate", pred)
 	if err != nil {
 		status(w, http.StatusOK, "Error", err.Error())
 		return
 	}
-	slog.InfoContext(r.Context(), "a predicate was deleted", "predicate", pred)
 	success(w)
 }
 
 func (a *Admin) probe(w http.ResponseWriter, _ *http.Request) {
-	cors(w)
+	a.cors(w)
 	a.mu.RLock()
 	version := a.Store.Version
 	a.mu.RUnlock()
@@ -273,7 +292,7 @@ func toAny(l []string) (out []any) {
 // health answers when the server can answer requests. ?live only asks whether the program runs: starting it again would
 // not bring PostgreSQL back.
 func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
-	cors(w)
+	a.cors(w)
 	if _, live := r.URL.Query()["live"]; !live {
 		ctx, stop := context.WithTimeout(r.Context(), 5*time.Second)
 		defer stop()
@@ -311,7 +330,7 @@ func (a *Admin) cluster(ctx context.Context) (map[string]any, error) {
 }
 
 func (a *Admin) state(w http.ResponseWriter, r *http.Request) {
-	cors(w)
+	a.cors(w)
 	c, err := a.cluster(r.Context())
 	if err != nil {
 		status(w, http.StatusOK, "Error", err.Error())
@@ -356,6 +375,12 @@ func (a *Admin) administer(ctx context.Context, req *schema.Request) *schema.Res
 		case "updateGQLSchema":
 		case "export":
 			v, err := a.startExport(ctx, in)
+			_, anonymized := in["anonymizeRules"]
+			fields := []any{"anonymized", anonymized}
+			if started, ok := v.(map[string]any); ok {
+				fields = append(fields, "task", started["taskId"])
+			}
+			audit(ctx, slog.LevelInfo, "export", err, fields...)
 			add(m, v, err)
 			continue
 		default:
@@ -365,9 +390,11 @@ func (a *Admin) administer(ctx context.Context, req *schema.Request) *schema.Res
 		set, _ := in["set"].(map[string]any)
 		input, _ := set["schema"].(string)
 		err := a.Update(ctx, input)
+		audit(ctx, slog.LevelInfo, "updateGQLSchema", err)
 		add(m, map[string]any{"gqlSchema": a.current()}, err)
 	}
 	for _, q := range op.Queries() {
+		audit(ctx, slog.LevelDebug, q.Name(), nil)
 		switch {
 		case q.Skip() || !q.Include():
 		case q.QueryType() == schema.SchemaQuery:
