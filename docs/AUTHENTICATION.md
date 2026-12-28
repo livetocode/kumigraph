@@ -51,8 +51,8 @@ An admin is one of these:
 | | Header |
 |---|---|
 | API key | `X-API-Key: ...` |
-| Token | `Authorization: Bearer ...` |
 | Token of `-admin-token` | `X-Dgraph-AuthToken: ...` |
+| Token | `Authorization: Bearer ...` |
 
 With several, the first one of this table counts, and the others are not tried.
 
