@@ -20,6 +20,9 @@ WHERE current_setting('search_path') !~ '^public\M'`
 //
 // The JIT compiler of PostgreSQL is off, unless the URL says jit=on: the estimated cost of a query with several relations
 // is often high enough to start it, and compiling took 3/4 of the time of such queries, that run in less than 100 ms.
+//
+// The time zone is always UTC, as in the answers of Dgraph: PostgreSQL writes the dates of the JSON in the zone of the session,
+// which is the one of its configuration otherwise.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	c, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -32,7 +35,10 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	_, jit := c.ConnConfig.RuntimeParams["jit"]
 	// not startup parameters: PgBouncer refuses the ones that it does not know
 	c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		if _, err := conn.Exec(ctx, publicFirst); err != nil || jit {
+		if _, err := conn.Exec(ctx, publicFirst); err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, "SET TimeZone = 'UTC'"); err != nil || jit {
 			return err
 		}
 		_, err := conn.Exec(ctx, "SET jit = off")
