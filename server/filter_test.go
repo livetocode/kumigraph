@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -116,5 +117,42 @@ func TestTwoFunctionsInRules(t *testing.T) {
 	}
 	if got := as(map[string]any{"ge": 0}, all); !strings.Contains(got, `[{"code":"a"},{"code":"b"},{"code":"c"}]`) {
 		t.Errorf("a refused delete changed the data: %s", got)
+	}
+}
+
+// The nodes without a field are the others than the ones that have it, for each way to store the field. PostgreSQL finds
+// the ones without a link with a join: one look at each row reads the whole table.
+func TestWithoutField(t *testing.T) {
+	s := open(t, `interface Named { code: String! @id }
+type Town implements Named { streets: [Street] @hasInverse(field: town) twins: [Town] }
+type Street implements Named { town: Town near: Place owner: Named name: String @search(by: [exact]) tags: [String] }
+union Place = Town | Street`)
+	must(t, s, `mutation { addTown(input: [{code: "t1"}, {code: "t2", twins: [{code: "t1"}]}]) { numUids }
+		addStreet(input: [{code: "s1", town: {code: "t1"}, near: {townRef: {code: "t2"}}, name: "x", tags: ["a"]},
+			{code: "s2", near: {streetRef: {code: "s1"}}, name: ""}, {code: "s3", tags: []}]) { numUids } }`)
+	for _, c := range []struct{ kind, filter, want string }{
+		{"Street", `{not: {has: town}}`, `[{"code":"s2"},{"code":"s3"}]`},
+		{"Town", `{not: {has: streets}}`, `[{"code":"t2"}]`},
+		{"Town", `{not: {has: twins}}`, `[{"code":"t1"}]`},
+		{"Street", `{not: {has: near}}`, `[{"code":"s3"}]`},
+		{"Street", `{not: {has: owner}}`, `[{"code":"s1"},{"code":"s2"},{"code":"s3"}]`},
+		{"Street", `{not: {has: name}}`, `[{"code":"s3"}]`},
+		{"Street", `{not: {has: tags}}`, `[{"code":"s2"},{"code":"s3"}]`},
+		{"Street", `{not: {not: {has: town}}}`, `[{"code":"s1"}]`},
+		{"Street", `{name: {eq: "x"}, or: {not: {has: near}}}`, `[{"code":"s1"},{"code":"s3"}]`},
+		{"Street", `{not: {has: [town, near]}}`, `[{"code":"s2"},{"code":"s3"}]`},
+	} {
+		if got := must(t, s, `{ query`+c.kind+`(filter: `+c.filter+`, order: {asc: code}) { code } }`); got != `{"data":{"query`+c.kind+`":`+c.want+`}}` {
+			t.Errorf("%s %s: %s", c.kind, c.filter, got)
+		}
+	}
+	for _, q := range []string{`queryStreet(filter: {not: {has: town}})`, `queryTown(filter: {not: {has: streets}})`, `queryStreet(filter: {not: {has: near}}, first: 5)`} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/graphql", strings.NewReader(`{ `+q+` { code } }`))
+		r.Header.Set("Content-Type", "application/graphql")
+		s.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), explainKey{}, "plan")))
+		if !strings.Contains(w.Body.String(), " Anti Join") {
+			t.Errorf("%s: no join in %s", q, w.Body)
+		}
 	}
 }

@@ -426,6 +426,9 @@ func (b *builder) filter(e plan.Expr, t *model.Type, a string) {
 	case plan.Or:
 		group(e, " OR ", "false")
 	case plan.Not:
+		if h, ok := e.X.(plan.Has); ok && b.hasNot(t.Field(h.Field), a) {
+			return
+		}
 		b.w("(")
 		b.filter(e.X, t, a)
 		b.w(") IS NOT TRUE")
@@ -476,6 +479,28 @@ func (b *builder) has(f *model.Field, a string) {
 		}
 		b.w(")")
 	}
+}
+
+// hasNot writes the opposite of has in a form that PostgreSQL can answer with an index: a join for NOT EXISTS, that it does
+// not find behind IS NOT TRUE. Neither form is ever NULL. It returns false when it has nothing better.
+func (b *builder) hasNot(f *model.Field, a string) bool {
+	switch {
+	case f == nil || f.Kind == model.UID || f.Kind == model.Scalar && f.List:
+		return false
+	case f.Kind == model.Scalar:
+		b.w(col(a, f), " IS NULL")
+	default:
+		b.w("(")
+		for i, t := range f.Target.Members {
+			if i > 0 {
+				b.w(" AND ")
+			}
+			ta := b.alias()
+			b.w("NOT EXISTS (SELECT 1", b.targets(f, a, t, ta), ")")
+		}
+		b.w(")")
+	}
+	return true
 }
 
 var operators = map[string]string{"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
