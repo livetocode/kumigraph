@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dgraph-io/gqlparser/v2/ast"
@@ -249,6 +251,28 @@ func (s *Server) do(ctx context.Context, req *schema.Request) (resp *schema.Resp
 		written = true
 	}
 	queries := op.Queries()
+	answers := s.answers(ctx, queries, access, refused)
+	for i, q := range queries {
+		if q.Skip() || !q.Include() {
+			continue
+		}
+		if q.QueryType() == schema.SchemaQuery {
+			data, err := schema.Introspect(q)
+			if err != nil {
+				add(q, nil, nil, err)
+			} else {
+				resp.AddData(data)
+			}
+			continue
+		}
+		a := answers[i]
+		add(q, a.Data, a.Errors, a.Err)
+	}
+	return resp, old
+}
+
+// answers reads the queries of one request. Nothing is there for the ones that need no read. refused is why the token is.
+func (s *Server) answers(ctx context.Context, queries []schema.Query, access *plan.Access, refused error) []*postgres.Answer {
 	plans := make([]*plan.Node, len(queries))
 	answers := make([]*postgres.Answer, len(queries))
 	var counts []schema.Field // the aggregates, that are read together
@@ -272,35 +296,58 @@ func (s *Server) do(ctx context.Context, req *schema.Request) (resp *schema.Resp
 			counts, countPlans, places = append(counts, q), append(countPlans, n), append(places, i)
 		}
 	}
-	start := time.Now()
-	for i, a := range s.Store.ReadAggregates(ctx, counts, countPlans) {
-		answers[places[i]] = &a
-		s.metrics.operation(counts[i].Name(), start, a.Err != nil || len(a.Errors) > 0)
-		start = time.Now() // they ran together: the first one has the time of all
+	var reads []func()
+	if len(counts) > 0 {
+		reads = append(reads, func() {
+			start := time.Now()
+			for i, a := range s.Store.ReadAggregates(ctx, counts, countPlans) {
+				answers[places[i]] = &a
+				s.metrics.operation(counts[i].Name(), start, a.Err != nil || len(a.Errors) > 0)
+				start = time.Now() // they ran together: the first one has the time of all
+			}
+		})
 	}
 	for i, q := range queries {
-		if q.Skip() || !q.Include() {
+		if plans[i] == nil || plans[i].Aggregate != nil {
 			continue
 		}
-		if q.QueryType() == schema.SchemaQuery {
-			data, err := schema.Introspect(q)
-			if err != nil {
-				add(q, nil, nil, err)
-			} else {
-				resp.AddData(data)
-			}
-			continue
-		}
-		a := answers[i]
-		if a == nil {
-			a = &postgres.Answer{}
-			start := time.Now()
+		reads = append(reads, func() {
+			a, start := &postgres.Answer{}, time.Now()
 			a.Data, a.Errors, a.Err = s.Store.Read(ctx, q, plans[i])
 			s.metrics.operation(q.Name(), start, a.Err != nil || len(a.Errors) > 0)
-		}
-		add(q, a.Data, a.Errors, a.Err)
+			answers[i] = a
+		})
 	}
-	return resp, old
+	s.atOnce(reads)
+	return answers
+}
+
+// atOnce runs the reads of one request, several at a time while PostgreSQL has free connections: a page often asks for a
+// list and its count, or for several lists.
+func (s *Server) atOnce(reads []func()) {
+	var next atomic.Int64
+	var failed atomic.Value
+	run := func() {
+		defer func() {
+			if p := recover(); p != nil {
+				failed.CompareAndSwap(nil, fmt.Sprintf("%v\n%s", p, debug.Stack()))
+			}
+		}()
+		for i := next.Add(1); int(i) <= len(reads); i = next.Add(1) {
+			reads[i-1]()
+		}
+	}
+	var others sync.WaitGroup
+	if len(reads) > 1 {
+		for range s.Store.Idle(min(len(reads)-1, 3)) {
+			others.Go(run)
+		}
+	}
+	run()
+	others.Wait()
+	if p := failed.Load(); p != nil {
+		panic(p) // for trap, in the goroutine of the request
+	}
 }
 
 // noSchema is what Dgraph answers before its first schema.

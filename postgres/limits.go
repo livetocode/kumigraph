@@ -28,7 +28,7 @@ var DefaultLimits = Limits{Answer: 128 << 20, Answers: 256 << 20, Nodes: 1e6}
 // usage is what the answer to one request takes. It lasts until the answer is sent.
 type usage struct {
 	total *atomic.Int64
-	mine  int64
+	mine  atomic.Int64 // several reads of a request may run at once
 }
 
 type usageKey struct{}
@@ -36,14 +36,13 @@ type usageKey struct{}
 // Track counts the size of the answers of the request that ctx is for. done gives the room back.
 func (s *Store) Track(ctx context.Context) (_ context.Context, done func()) {
 	u := &usage{total: &s.answers}
-	return context.WithValue(ctx, usageKey{}, u), func() { u.total.Add(-u.mine) }
+	return context.WithValue(ctx, usageKey{}, u), func() { u.total.Add(-u.mine.Load()) }
 }
 
 // Again gives back what the request of ctx took: it starts again from nothing.
 func Again(ctx context.Context) {
 	if u, _ := ctx.Value(usageKey{}).(*usage); u != nil {
-		u.total.Add(-u.mine)
-		u.mine = 0
+		u.total.Add(-u.mine.Swap(0))
 	}
 }
 
@@ -52,9 +51,9 @@ func (s *Store) take(ctx context.Context, n int) error {
 	if u == nil {
 		return nil
 	}
-	u.mine += int64(n)
+	mine := u.mine.Add(int64(n))
 	total := u.total.Add(int64(n))
-	if s.Limits.Answer > 0 && u.mine > s.Limits.Answer {
+	if s.Limits.Answer > 0 && mine > s.Limits.Answer {
 		return fmt.Errorf("the answer is larger than %d MB: ask for fewer nodes with first and offset, or for fewer fields", s.Limits.Answer>>20)
 	}
 	if s.Limits.Answers > 0 && total > s.Limits.Answers {

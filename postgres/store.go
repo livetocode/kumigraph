@@ -139,6 +139,13 @@ func (s *Store) ReadAggregates(ctx context.Context, fields []schema.Field, plans
 	return answers
 }
 
+// Idle says how many more connections one request may use, up to most: none when others need them, so that a request that
+// goes faster does not have them wait.
+func (s *Store) Idle(most int) int {
+	st := s.Pool.Stat()
+	return max(0, min(most, int(st.MaxConns()/2-st.AcquiredConns())-1))
+}
+
 func (s *Store) readBatch(ctx context.Context, fields []schema.Field, plans []*plan.Node) []Answer {
 	answers := make([]Answer, len(plans))
 	raws := make([][]byte, len(plans))

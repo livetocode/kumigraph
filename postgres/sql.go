@@ -3,6 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +117,7 @@ func (b *builder) list(n *plan.Node, from func(t *model.Type, alias string) stri
 		b.w(" AS j")
 		if n.First == nil && n.Offset == nil {
 			b.rows(n, t, src, from)
+		} else if stream && b.lastFirst(n, t, src, from) { // it is written
 		} else { // the objects are built after the sort and the page, from the few rows that are left
 			a := b.alias()
 			b.w(" FROM (SELECT ", a, ".uid")
@@ -161,6 +163,50 @@ func (b *builder) list(n *plan.Node, from func(t *model.Type, alias string) stri
 		b.w(" LIMIT 1")
 	}
 	b.w(")")
+}
+
+// lastFirst writes the page of n when its first key is in descending order. An index has the nulls at its end, so read
+// backwards it starts with them, and these pages want them last: PostgreSQL would read and sort the whole table. Here it
+// reads the values backwards, and the nodes without a value only if they are not enough. It returns false, and writes
+// nothing, when there is no such index or no end to the page.
+func (b *builder) lastFirst(n *plan.Node, t *model.Type, src string, from func(t *model.Type, alias string) string) bool {
+	if n.First == nil || len(n.Order) == 0 || !n.Order[0].Desc || !ordered(t.Field(n.Order[0].Field)) {
+		return false
+	}
+	most := *n.First
+	if n.Offset != nil {
+		if *n.Offset > math.MaxInt64-most {
+			return false
+		}
+		most += *n.Offset
+	}
+	first := t.Field(n.Order[0].Field)
+	keys := func(a string, order []plan.Order) {
+		b.keys(&plan.Node{Order: order}, a+".", func(j int) string { return col(a, t.Field(order[j].Field)) })
+	}
+	part := func() (a string) {
+		a = b.alias()
+		b.w("SELECT ", a, ".uid")
+		for _, c := range b.columns(n, t) {
+			b.w(", ", a, ".", quote(c))
+		}
+		b.rows(n, t, a, from)
+		return a
+	}
+	found, all := b.alias(), b.alias()
+	limit := b.arg(most)
+	b.w(" FROM (WITH ", found, " AS (")
+	a := part()
+	b.w(" AND ", col(a, first), " IS NOT NULL ORDER BY ", col(a, first), " DESC, ")
+	keys(a, n.Order[1:])
+	b.w(" LIMIT ", limit, ") SELECT * FROM (SELECT * FROM ", found, " UNION ALL (")
+	a = part()
+	b.w(" AND ", col(a, first), " IS NULL AND (SELECT count(*) FROM ", found, ") < ", limit, " ORDER BY ")
+	keys(a, n.Order[1:])
+	b.w(" LIMIT ", limit, ")) ", all)
+	b.page(n, all+".", func(j int) string { return col(all, t.Field(n.Order[j].Field)) })
+	b.w(") ", src)
+	return true
 }
 
 // rows writes FROM and WHERE for the nodes of n that are of the type t.
@@ -225,22 +271,26 @@ func (b *builder) array(n int, value func(i int)) {
 	b.w(strings.Repeat(")", 1+max(0, n-1)/maxValues))
 }
 
-// aggregate writes a scalar subquery: one object of values computed over the nodes of n.
-func (b *builder) aggregate(n *plan.Node, from func(t *model.Type, alias string) string) {
-	src := b.alias()
-	var values []string
+// computed are the values of an aggregate. col gives the column of the value i.
+func computed(n *plan.Node, col func(i int) string) (values []string) {
 	for i, g := range n.Aggregate {
-		col := src + ".a" + strconv.Itoa(i)
 		switch g.Func {
 		case "":
 		case "count":
 			values = append(values, "count(*)")
 		case "avg":
-			values = append(values, "avg("+col+"::float8)") // Dgraph divides floats, and a numeric would have other digits
+			values = append(values, "avg("+col(i)+"::float8)") // Dgraph divides floats, and a numeric would have other digits
 		default:
-			values = append(values, g.Func+"("+col+")")
+			values = append(values, g.Func+"("+col(i)+")")
 		}
 	}
+	return values
+}
+
+// aggregate writes a scalar subquery: one object of values computed over the nodes of n.
+func (b *builder) aggregate(n *plan.Node, from func(t *model.Type, alias string) string) {
+	src := b.alias()
+	values := computed(n, func(i int) string { return src + ".a" + strconv.Itoa(i) })
 	if n.Denied {
 		b.w("(SELECT ")
 		b.array(len(values), func(int) { b.w("NULL") })
@@ -358,6 +408,7 @@ func (b *builder) keys(n *plan.Node, prefix string, col func(int) string) {
 // object writes the values of one row of t, after the name of t when n may have others.
 func (b *builder) object(n *plan.Node, t *model.Type, a string) {
 	var values []func()
+	together, groups := b.together(n, t)
 	if len(n.Type.Members) > 1 {
 		values = append(values, func() { b.w("'", t.Name, "'") })
 	}
@@ -366,6 +417,10 @@ func (b *builder) object(n *plan.Node, t *model.Type, a string) {
 			continue
 		}
 		def := t.Field(f.Def.Name) // the same field, as this member stores it
+		if value := together[f]; value != "" {
+			values = append(values, func() { b.w(value) })
+			continue
+		}
 		values = append(values, func() {
 			switch def.Kind {
 			case model.UID:
@@ -381,7 +436,111 @@ func (b *builder) object(n *plan.Node, t *model.Type, a string) {
 			}
 		})
 	}
+	if len(groups) == 0 {
+		b.array(len(values), func(i int) { values[i]() })
+		return
+	}
+	b.w("(SELECT ")
 	b.array(len(values), func(i int) { values[i]() })
+	b.w(" FROM ")
+	for i, g := range groups {
+		if i > 0 {
+			b.w(", ")
+		}
+		b.w("(SELECT ")
+		target, ta := g.def.Target.Members[0], b.alias()
+		for j, f := range g.fields {
+			if j > 0 {
+				b.w(", ")
+			}
+			list := computed(f.Child, func(i int) string { return col(ta, target.Field(f.Child.Aggregate[i].Def.Name)) })
+			b.array(len(list), func(i int) {
+				b.w(list[i])
+				if !everything(f.Child.Filter) {
+					b.w(" FILTER (WHERE ")
+					b.filter(f.Child.Filter, target, ta)
+					b.w(")")
+				}
+			})
+			b.w(" AS v", strconv.Itoa(j))
+		}
+		b.w(b.targets(g.def, a, target, ta), ") ", g.alias)
+	}
+	b.w(")")
+}
+
+// bundle is several aggregates over one relation.
+type bundle struct {
+	def    *model.Field
+	fields []*plan.Field
+	alias  string
+}
+
+// together finds the aggregates that one read of a relation can give: a page often counts the same nodes in several ways.
+// One of them must read all the nodes, or else each filter may be faster alone, with its index. For the same reason, the
+// filters of the others are only those that take no time on a row. It returns the value of each of these fields.
+func (b *builder) together(n *plan.Node, t *model.Type) (values map[*plan.Field]string, groups []*bundle) {
+	var all []*bundle
+	for _, f := range n.Fields {
+		if f.Typename || !f.For(t) || f.Child == nil || f.Child.Aggregate == nil || f.Child.Denied {
+			continue
+		}
+		def := t.Field(f.Def.Name)
+		if len(def.Target.Members) != 1 || !b.quick(f.Child.Filter, def.Target.Members[0]) ||
+			!slices.ContainsFunc(f.Child.Aggregate, func(g *plan.Aggregate) bool { return g.Func != "" }) {
+			continue
+		}
+		i := slices.IndexFunc(all, func(g *bundle) bool { return g.def == def })
+		if i < 0 {
+			i = len(all)
+			all = append(all, &bundle{def: def})
+		}
+		all[i].fields = append(all[i].fields, f)
+	}
+	for _, g := range all {
+		if len(g.fields) < 2 || !slices.ContainsFunc(g.fields, func(f *plan.Field) bool { return everything(f.Child.Filter) }) {
+			continue
+		}
+		if values == nil {
+			values = map[*plan.Field]string{}
+		}
+		g.alias = b.alias()
+		for j, f := range g.fields {
+			values[f] = g.alias + ".v" + strconv.Itoa(j)
+		}
+		groups = append(groups, g)
+	}
+	return values, groups
+}
+
+// everything recognizes the filter that keeps all the nodes.
+func everything(e plan.Expr) bool {
+	and, ok := e.(plan.And)
+	return e == nil || ok && !slices.ContainsFunc(and, func(x plan.Expr) bool { return !everything(x) })
+}
+
+// quick recognizes the filters that take no time once the row of the node is there.
+func (b *builder) quick(e plan.Expr, t *model.Type) bool {
+	all := func(l []plan.Expr) bool {
+		return !slices.ContainsFunc(l, func(x plan.Expr) bool { return !b.quick(x, t) })
+	}
+	switch e := e.(type) {
+	case nil:
+		return true
+	case plan.And:
+		return all(e)
+	case plan.Or:
+		return all(e)
+	case plan.Not:
+		return b.quick(e.X, t)
+	case plan.Has:
+		f := t.Field(e.Field)
+		return f != nil && (f.Kind != model.Link || b.l.links[f].kind == ownColumn)
+	case plan.Compare:
+		f := t.Field(e.Field)
+		return f != nil && !f.List && f.Geo == "" && slices.Contains([]string{"eq", "in", "lt", "le", "gt", "ge", "between"}, e.Op)
+	}
+	return false
 }
 
 // targets reads the rows of target that f links to a row of src, up to the condition of the relation. It joins the

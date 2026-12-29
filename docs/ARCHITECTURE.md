@@ -144,6 +144,9 @@ ORDER BY t1."name" NULLS LAST, t1.uid
 - **Arrays, not objects.** PostgreSQL returns the values without their names, and Go writes the keys. It was measurably faster than `row_to_json`.
 - **Pages first.** The page is chosen with the few columns that it needs, before relations are read.
 - **Streaming.** The root list comes one row at a time, so a large answer is never whole in the memory of PostgreSQL.
+- **Descending pages.** An index read backwards starts with the missing values, which these pages want last. The statement reads the values first, and the nodes without one only if the page is not full. It needs the index of `@search` on the first key.
+- **Aggregates together.** When a query counts one relation in several ways, and one of them takes all its nodes, one read gives them all.
+- **Fields at once.** The fields of one request run on up to 4 connections, as long as less than half of the pool is in use.
 - **JIT is off.** Its compilation takes longer than these queries. `jit=on` in the URL turns it on again.
 - **Dates are in UTC**, whatever the time zone of PostgreSQL.
 

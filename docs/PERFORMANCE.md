@@ -115,4 +115,6 @@ SIZE=0.1 bench/run.sh 1                 # smaller and faster; delete bench/data 
 | Faster writes | `-indexes useful`, then batches of 100 objects in one mutation |
 | Less waiting under load | A smaller `pool_max_conns` in the URL: fewer queries at once, each one faster |
 | More simple queries | More replicas of Kumigraph: reading one node costs more in Go than in SQL |
+| Faster reads on SSD, or when the data fits in memory | `random_page_cost=1.1` in PostgreSQL, or at the end of the URL: `&random_page_cost=1.1` |
+| Many different queries | `&statement_cache_capacity=1024` in the URL: PostgreSQL plans each form of query once for each connection, which keeps the last 512 by default. Allow a few more MB for each connection |
 | Faster searches | `X-Kumigraph-Explain: analyze` shows which index is used: see [OPERATIONS.md](OPERATIONS.md#diagnose) |

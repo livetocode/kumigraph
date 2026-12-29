@@ -19,6 +19,8 @@ type Trace struct {
 	statements []Statement
 	count      int
 	time       time.Duration
+	running    int       // statements, of several connections
+	since      time.Time // when the first of them started
 }
 
 // Statement is one statement that ran. The ones of a batch have the time of the whole batch.
@@ -72,7 +74,13 @@ func start(ctx context.Context, first ...Statement) context.Context {
 	if t == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, runningKey{}, &running{trace: t, start: time.Now(), statements: first})
+	now := time.Now()
+	t.mu.Lock()
+	if t.running++; t.running == 1 {
+		t.since = now
+	}
+	t.mu.Unlock()
+	return context.WithValue(ctx, runningKey{}, &running{trace: t, start: now, statements: first})
 }
 
 func end(ctx context.Context, err error) {
@@ -83,7 +91,9 @@ func end(ctx context.Context, err error) {
 	took := time.Since(r.start)
 	r.trace.mu.Lock()
 	defer r.trace.mu.Unlock()
-	r.trace.time += took
+	if r.trace.running--; r.trace.running == 0 { // what runs at the same time counts once
+		r.trace.time += time.Since(r.trace.since)
+	}
 	r.trace.count += r.more
 	for _, s := range r.statements {
 		s.Time = took

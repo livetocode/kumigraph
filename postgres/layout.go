@@ -274,7 +274,7 @@ func (l *Layout) Indexes() (indexes []Index) {
 			case f.XID || len(f.Search) == 0 || f.Geo != "":
 			case f.List:
 				index("", t.Name, "USING gin (%s)", c.Name)
-			case f.Scalar != "String" || f.HasSearch("exact"):
+			case ordered(f):
 				index("", t.Name, "(%s)", c.Name)
 			case f.HasSearch("hash", "default"):
 				index("", t.Name, "USING hash (%s)", c.Name)
@@ -282,6 +282,11 @@ func (l *Layout) Indexes() (indexes []Index) {
 		}
 	}
 	return indexes
+}
+
+// ordered says that an index holds the values of f in their order.
+func ordered(f *model.Field) bool {
+	return f.XID || len(f.Search) > 0 && f.Kind == model.Scalar && !f.List && f.Geo == "" && f.Coalesce == nil && (f.Scalar != "String" || f.HasSearch("exact"))
 }
 
 // DDL returns the statements that create the tables, then the indexes: a big load is faster with the indexes made at
