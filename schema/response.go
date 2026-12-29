@@ -86,6 +86,24 @@ func (r *Response) WithError(err error) {
 // If r.Data is empty before the call, then r.Data becomes {p}.
 // If r.Data contains data it always looks like {f,g,...}, and
 // adding to that results in {f,g,...,p}.
+// AddField adds one key, already in JSON, and its value: AddData without a copy in between.
+func (r *Response) AddField(key, value []byte) {
+	if r.dataIsNull {
+		return
+	}
+	r.Data.Grow(len(key) + len(value) + 3)
+	if r.Data.Len() == 0 {
+		r.Data.WriteByte('{')
+	} else {
+		r.Data.Truncate(r.Data.Len() - 1) // the closing }
+		r.Data.WriteByte(',')
+	}
+	r.Data.Write(key)
+	r.Data.WriteByte(':')
+	r.Data.Write(value)
+	r.Data.WriteByte('}')
+}
+
 func (r *Response) AddData(p []byte) {
 	if r == nil || r.dataIsNull || len(p) == 0 {
 		return

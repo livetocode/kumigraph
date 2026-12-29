@@ -211,13 +211,15 @@ func (s *Server) do(ctx context.Context, req *schema.Request) (resp *schema.Resp
 		if len(errs) > 0 {
 			resp.WithError(errs)
 		}
-		if data == nil {
-			if data = f.NullValue(); data == nil {
-				data = schema.JsonNull
-			}
-		}
 		key, _ := json.Marshal(f.ResponseName())
-		resp.AddData(append(append(append(append([]byte{'{'}, key...), ':'), data...), '}'))
+		if data != nil {
+			resp.AddField(key, data)
+			postgres.Release(data)
+		} else if null := f.NullValue(); null != nil {
+			resp.AddField(key, null)
+		} else {
+			resp.AddField(key, schema.JsonNull)
+		}
 		return err == nil
 	}
 	// a token that is not valid refuses everything, also what has no rule

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,27 +87,33 @@ func (s *Store) read(ctx context.Context, q querier, f schema.Field, n *plan.Nod
 	if err != nil {
 		return nil, nil, err
 	}
-	if n.Aggregate == nil && len(n.Type.Members) > 0 {
-		ctx, stop := context.WithCancel(ctx)
-		defer stop()
-		rows, err := q.Query(ctx, sql, args...)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer rows.Close()
-		out, errs, err := encodeRows(f, n, func() ([]byte, error) {
-			if !rows.Next() {
-				return nil, rows.Err()
-			}
-			return rows.RawValues()[0], nil
-		}, func(size int) error { return s.take(ctx, size) })
-		if err != nil {
-			stop() // else Close would read the rest of the rows
-		}
-		return out, errs, err
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, nil, err
 	}
-	var raw []byte
-	if err := q.QueryRow(ctx, sql, args...).Scan(&raw); err != nil {
+	defer rows.Close()
+	out, errs, err := s.answer(ctx, f, n, rows)
+	if err != nil {
+		stop() // else Close would read the rest of the rows
+	}
+	return out, errs, err
+}
+
+// answer makes the JSON value of f from the rows of its statement.
+func (s *Store) answer(ctx context.Context, f schema.Field, n *plan.Node, rows pgx.Rows) ([]byte, x.GqlErrorList, error) {
+	next := func() ([]byte, error) {
+		if !rows.Next() {
+			return nil, rows.Err()
+		}
+		return rows.RawValues()[0], nil
+	}
+	if n.Aggregate == nil && len(n.Type.Members) > 0 {
+		return encodeRows(f, n, next, func(size int) error { return s.take(ctx, size) })
+	}
+	raw, err := next()
+	if err != nil {
 		return nil, nil, err
 	}
 	return encode(f, n, raw)
@@ -243,16 +250,6 @@ func (s *Store) makeRoom(ctx context.Context, long *longText) error {
 // serialization_failure, deadlock_detected and unique_violation
 var retryable = map[string]bool{"40001": true, "40P01": true, "23505": true}
 
-// begin makes sure, for the whole transaction, that the schema is still the one of this server: with another one, a
-// mutation could forget a column that it does not know. It is sent with BEGIN, so it costs no exchange.
-func (s *Store) begin() pgx.TxOptions {
-	if s.Version == 0 {
-		return pgx.TxOptions{}
-	}
-	return pgx.TxOptions{BeginQuery: fmt.Sprintf("BEGIN; SELECT pg_advisory_xact_lock_shared(%d); "+
-		"SELECT 1 / (max(version) = %d)::int FROM kumigraph.schema", schemaLock, s.Version)}
-}
-
 // Writes gives a text that changes with each write that is committed, whoever made it: the transactions that this moment
 // sees. It costs nothing to the writes. But it is the one of the whole server, so the writes of its other databases, and
 // some of its own work, change it too.
@@ -261,7 +258,7 @@ func (s *Store) Writes(ctx context.Context) (text string, err error) {
 	return text, err
 }
 
-// oldSchema recognizes the errors of a server that does not know the last schema: the division of begin, or a read of a
+// oldSchema recognizes the errors of a server that does not know the last schema: the division of transact, or a read of a
 // table or of a column that does not exist any more.
 func oldSchema(err error) bool {
 	var pg *pgconn.PgError
@@ -269,67 +266,113 @@ func oldSchema(err error) bool {
 }
 
 // mutate says with safe that nothing is written for sure. After a connection lost during the commit, nobody knows.
+//
+// The last writes, the read of the payload and the commit are one exchange, unless a rule has to see the new nodes first.
+// An answer that cannot be given is then an error of a mutation that is done, as in Dgraph.
 func (s *Store) mutate(ctx context.Context, m schema.Mutation, access *plan.Access) (out []byte, errs x.GqlErrorList, safe bool, err error) {
 	safe = true
 	w := newWriter(ctx, s.Layout, m, access)
-	err = pgx.BeginTxFunc(ctx, s.Pool, s.begin(), func(tx pgx.Tx) (err error) {
-		defer func() { safe = err != nil }()
+	err = s.transact(ctx, func(tx *transaction) error {
 		m.QueryField() // it gives the @cascade of the mutation to the payload
 		w.tx = tx
 		if err := w.mutate(m); err != nil {
 			return err
 		}
-		ids := make(plan.UIDs, len(w.roots))
-		for i, n := range w.roots {
-			ids[i] = uint64(n.uid)
+		reads := &pgx.Batch{}
+		answers, err := s.payload(ctx, m, access, w.roots, reads)
+		if err != nil {
+			return err
 		}
-		out = []byte{'{'}
-		for i, f := range m.SelectionSet() {
-			if i > 0 {
-				out = append(out, ',')
-			}
-			out = append(out, fmt.Sprintf("%q:", f.ResponseName())...)
-			switch f.Name() {
-			case schema.Typename:
-				out = append(out, fmt.Sprintf("%q", m.Type().Name())...)
-			case schema.NumUid:
-				out = append(out, fmt.Sprint(w.numUids)...)
-			case schema.Msg:
-				msg := `"Deleted"`
-				if w.numUids == 0 {
-					msg = `"No nodes were deleted"`
-				}
-				out = append(out, msg...)
-			default:
-				n, err := plan.Select(access, f)
-				if err != nil {
-					return err
-				}
-				n.Filter = plan.And{ids, orTrue(n.Filter)}
-				v, e, err := s.read(ctx, tx, f, n)
-				if err != nil {
-					return err
-				}
-				if v == nil {
-					v = []byte("null")
-				}
-				for _, one := range e {
-					one.Path = append([]any{m.ResponseName()}, one.Path...)
-				}
-				errs = append(errs, e...)
-				out = append(out, v...)
-			}
-		}
-		out = append(out, '}')
+		all := &pgx.Batch{QueuedQueries: slices.Concat(w.last.QueuedQueries, reads.QueuedQueries)}
 		if m.MutationType() == schema.DeleteMutation { // the payload shows the nodes as they were
-			return w.delete()
+			all.QueuedQueries = slices.Concat(reads.QueuedQueries, w.last.QueuedQueries)
 		}
-		return nil
+		if safe, err = tx.commit(ctx, all); err == nil {
+			out, errs = payloadJSON(m, w.numUids, answers)
+		}
+		return err
 	})
 	if tooLongFor(err) && len(w.long) > 0 {
 		err = &longText{err, w.long}
 	}
 	return out, errs, safe, err
+}
+
+// payload adds to b the reads of the nodes in the payload of m. The answers are there once b is done.
+func (s *Store) payload(ctx context.Context, m schema.Mutation, access *plan.Access, roots []node, b *pgx.Batch) ([]*Answer, error) {
+	ids := make(plan.UIDs, len(roots))
+	for i, n := range roots {
+		ids[i] = uint64(n.uid)
+	}
+	fields := m.SelectionSet()
+	answers := make([]*Answer, len(fields))
+	for i, f := range fields {
+		if name := f.Name(); name == schema.Typename || name == schema.NumUid || name == schema.Msg {
+			continue
+		}
+		n, err := plan.Select(access, f)
+		if err != nil {
+			return nil, err
+		}
+		n.Filter = plan.And{ids, orTrue(n.Filter)}
+		if err := s.allowed(n); err != nil {
+			return nil, err
+		}
+		sql, args, err := s.Query(n)
+		if err != nil {
+			return nil, err
+		}
+		a := &Answer{}
+		answers[i] = a
+		b.Queue(sql, args...).Query(func(rows pgx.Rows) error {
+			a.Data, a.Errors, a.Err = s.answer(ctx, f, n, rows)
+			return nil // an error of PostgreSQL is the one of rows, and stops the mutation
+		})
+	}
+	return answers, nil
+}
+
+// payloadJSON writes the payload of a mutation that is done.
+func payloadJSON(m schema.Mutation, numUids int, answers []*Answer) (out []byte, errs x.GqlErrorList) {
+	out = []byte{'{'}
+	for i, f := range m.SelectionSet() {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, fmt.Sprintf("%q:", f.ResponseName())...)
+		switch f.Name() {
+		case schema.Typename:
+			out = append(out, fmt.Sprintf("%q", m.Type().Name())...)
+		case schema.NumUid:
+			out = append(out, fmt.Sprint(numUids)...)
+		case schema.Msg:
+			msg := `"Deleted"`
+			if numUids == 0 {
+				msg = `"No nodes were deleted"`
+			}
+			out = append(out, msg...)
+		default:
+			a := answers[i]
+			switch {
+			case a.Err != nil:
+				// Not the text of the error: the relay would read "try again" in it, and do the mutation twice.
+				slog.Warn("a mutation is done without its answer", "mutation", m.Name(), "error", a.Err)
+				a.Errors = x.GqlErrorList{f.GqlErrorf([]any{f.ResponseName()},
+					"the mutation is done, but its answer cannot be given, it may be too large: ask for fewer nodes or fields")}
+				out = append(out, schema.JsonEmptyList...) // as Dgraph
+			case a.Data == nil:
+				out = append(out, schema.JsonNull...)
+			default:
+				out = append(out, a.Data...)
+				Release(a.Data)
+			}
+			for _, one := range a.Errors {
+				one.Path = append([]any{m.ResponseName()}, one.Path...)
+			}
+			errs = append(errs, a.Errors...)
+		}
+	}
+	return append(out, '}'), errs
 }
 
 func orTrue(e plan.Expr) plan.Expr {

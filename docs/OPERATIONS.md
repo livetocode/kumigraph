@@ -340,7 +340,8 @@ For a **new major version of PostgreSQL**, follow its own procedure. The statist
 |---|---|---|
 | `/health` answers 503 | PostgreSQL does not answer | Look at PostgreSQL. Servers come back by themselves |
 | *the server is busy with other large answers* | The memory for answers is used | Page the large queries, or raise `-max-answer` with the memory |
-| *may be done or not* in an error | The connection was lost during a commit | Send it again: harmless with `upsert` |
+| *may be done or not* in an error | The connection was lost, or the time was over, during the last writes and the commit | Send it again: harmless with `upsert` |
+| *the mutation is done, but its answer cannot be given* | The nodes of the payload are more than `-max-answer`, or the memory for answers is used | Do not send it again. Ask for fewer fields in the payload |
 | `kumigraph_retries_total` grows fast | Many writers on the same nodes | Group these writes, or send them in order |
 | An export stays `Running` | It is large, or its server is stuck | Its log says when it ends |
 | Disk almost full | | `/state` for the largest fields; `/alter` for the ones set aside |

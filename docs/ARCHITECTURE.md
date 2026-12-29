@@ -155,6 +155,9 @@ A field of `Mutation` is one transaction.
 2. The rules of `@auth` are checked on what was found, then on what was created.
 3. Rows and links are written in batches: 100 objects take a few statements, not hundreds.
 4. A row that already has the right values is left alone.
+5. The last writes, the read of the payload and the commit go to PostgreSQL together, so a small mutation takes two exchanges. A rule on the new nodes takes more: it is checked before the commit.
+
+As in Dgraph, a payload that cannot be given, because it is too large, does not undo the mutation: its error says that the mutation is done.
 
 A conflict (deadlock, the same new `@id` twice at once) or a lost connection is tried again by the server, when nothing can have been written twice.
 
@@ -182,7 +185,7 @@ The new schema is compiled first: an error there changes nothing. Then one trans
 | PostgreSQL restarts, or fails over | Requests wait up to 15 seconds, then go on. The ones that might have written answer with an error that says so |
 | Kumigraph stops | The other replicas go on. A mutation in progress is undone by PostgreSQL |
 | The disk of PostgreSQL is full | Writes are refused, reads go on |
-| A query is too large | It is refused, before or while it runs. Others are not affected |
+| A query is too large | It is refused, before or while it runs. Others are not affected. A mutation is done, without its answer |
 
 `compat/faults/faults.py` provokes these failures while clients write, then counts what is lost, doubled or half done.
 

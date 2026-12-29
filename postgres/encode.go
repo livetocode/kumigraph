@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"sync"
 
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/model"
@@ -264,7 +265,7 @@ func encodeRows(f schema.Field, n *plan.Node, next func() ([]byte, error), grown
 			err = fmt.Errorf("%s: %v", f.Name(), r)
 		}
 	}()
-	e, typ, ok := &encoder{path: []any{f.ResponseName()}}, f.Type(), true
+	e, typ, ok := &encoder{path: []any{f.ResponseName()}, out: buffers.Get().([]byte)[:0]}, f.Type(), true
 	if typ.ListType() == nil {
 		in, err := next()
 		if err != nil {
@@ -342,4 +343,19 @@ func encode(f schema.Field, n *plan.Node, in []byte) (_ []byte, _ x.GqlErrorList
 		return nil, e.errs, nil
 	}
 	return e.out, e.errs, nil
+}
+
+// buffers keep the room of the answers that are sent: an answer that grows from nothing is copied many times.
+var buffers = sync.Pool{New: func() any { return []byte(nil) }}
+
+const (
+	minKept = 4 << 10
+	maxKept = 4 << 20 // a rare huge answer does not stay in memory
+)
+
+// Release takes back the text of an answer, that the caller must not use any more.
+func Release(b []byte) {
+	if cap(b) >= minKept && cap(b) <= maxKept {
+		buffers.Put(b) //nolint:staticcheck // the slice header that this allocates is nothing next to the text
+	}
 }

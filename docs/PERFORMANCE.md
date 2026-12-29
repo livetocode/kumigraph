@@ -104,6 +104,7 @@ SIZE=0.1 bench/run.sh 1                 # smaller and faster; delete bench/data 
 - A query is one SQL statement, so there is one round trip, and PostgreSQL plans the whole of it with the statistics of the data.
 - For a filter with a sort and a page, PostgreSQL chooses, from these statistics, between walking an index in order until the page is full and sorting the matches.
 - Fields of a node are in one row. Dgraph reads one key for each field of each node.
+- A small mutation takes two exchanges with PostgreSQL: one that finds and locks the nodes, one that writes, reads the payload and commits.
 - PostgreSQL builds arrays, and Go writes the names of the fields: less to build, less to send.
 - Validated queries are cached by their text: use variables.
 

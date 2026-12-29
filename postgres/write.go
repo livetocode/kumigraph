@@ -39,7 +39,7 @@ type ref struct {
 //     sends together.
 type writer struct {
 	ctx  context.Context
-	tx   pgx.Tx
+	tx   *transaction
 	l    *Layout
 	name string // of the mutation, for the errors
 	// access has the rules of @auth. taken are the links that it must check before they go (access.go).
@@ -60,6 +60,8 @@ type writer struct {
 
 	// The links wait for the nodes: a relation may be a column of a node that is created later.
 	nodes, links pgx.Batch
+	// last are the writes that are ready. They wait for the read of the payload and for the commit, to go with them.
+	last pgx.Batch
 	// news are the nodes to create, by uid. A relation that is one of their columns goes in the same INSERT: an UPDATE
 	// just after would write the row, and an entry in each of its indexes, a second time.
 	news    map[int64]*insert
@@ -102,8 +104,10 @@ func (w *writer) mutate(m schema.Mutation) error {
 		err = w.update(t, m.ArgValue(schema.InputArgName).(map[string]any))
 	case schema.DeleteMutation:
 		filter, _ := m.ArgValue(schema.FilterArgName).(map[string]any)
-		w.roots, err = w.find(t, filter, plan.Delete)
-		w.numUids = len(w.roots)
+		if w.roots, err = w.find(t, filter, plan.Delete); err == nil {
+			w.numUids = len(w.roots)
+			w.delete()
+		}
 	default:
 		return fmt.Errorf("%s: this kind of mutation is not supported yet", m.Name())
 	}
@@ -113,9 +117,7 @@ func (w *writer) mutate(m schema.Mutation) error {
 	if err := w.checkTaken(); err != nil {
 		return err
 	}
-	if err := w.flush(); err != nil {
-		return err
-	}
+	w.queue()
 	for _, f := range w.recut {
 		if err := w.cutAgain(f); err != nil {
 			return err
@@ -124,8 +126,17 @@ func (w *writer) mutate(m schema.Mutation) error {
 	return w.checkNew()
 }
 
+// send runs the writes that are ready, for what must see them before the end.
+func (w *writer) send() error {
+	b := w.last
+	w.last = pgx.Batch{}
+	return w.tx.send(w.ctx, &b)
+}
+
 func (w *writer) cutAgain(f *model.Field) error {
-	var b pgx.Batch
+	if err := w.send(); err != nil {
+		return err
+	}
 	for _, n := range w.roots {
 		var texts []string
 		err := w.tx.QueryRow(w.ctx, "SELECT coalesce("+quote(f.Name)+", '{}') FROM "+quote(n.t.Name)+" WHERE uid = $1", n.uid).Scan(&texts)
@@ -133,31 +144,24 @@ func (w *writer) cutAgain(f *model.Field) error {
 			return err
 		}
 		for _, kind := range textIndexes(f) {
-			b.Queue("UPDATE "+quote(n.t.Name)+" SET "+quote(textColumn(f, kind))+" = $1 WHERE uid = $2", words(kind, texts...), n.uid)
+			w.last.Queue("UPDATE "+quote(n.t.Name)+" SET "+quote(textColumn(f, kind))+" = $1 WHERE uid = $2", words(kind, texts...), n.uid)
 		}
 	}
-	return w.tx.SendBatch(w.ctx, &b).Close()
+	return nil
 }
 
-func (w *writer) flush() error {
-	var news pgx.Batch // first: an upsert may name again, and change, a node that it creates
+// queue makes the writes ready. The new nodes are first: an upsert may name again, and change, a node that it creates.
+func (w *writer) queue() {
 	for _, uid := range w.newUIDs {
 		n := w.news[uid]
 		marks := make([]string, len(n.cols))
 		for i := range marks {
 			marks[i] = "$" + strconv.Itoa(i+1)
 		}
-		news.Queue("INSERT INTO "+quote(n.t.Name)+" ("+strings.Join(n.cols, ", ")+") VALUES ("+strings.Join(marks, ", ")+")", n.args...)
+		w.last.Queue("INSERT INTO "+quote(n.t.Name)+" ("+strings.Join(n.cols, ", ")+") VALUES ("+strings.Join(marks, ", ")+")", n.args...)
 	}
 	w.queueLinks()
-	for _, b := range []*pgx.Batch{&news, &w.nodes, &w.links} {
-		if b.Len() > 0 {
-			if err := w.tx.SendBatch(w.ctx, b).Close(); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	w.last.QueuedQueries = slices.Concat(w.last.QueuedQueries, w.nodes.QueuedQueries, w.links.QueuedQueries)
 }
 
 func (w *writer) add(t *model.Type, in []any, upsert bool) error {
@@ -248,6 +252,7 @@ func (w *writer) update(t *model.Type, in map[string]any) error {
 			return err
 		}
 	}
+	w.objects -= len(patches) // they are not new nodes
 	if err := w.resolve(); err != nil {
 		return err
 	}
@@ -311,11 +316,7 @@ func (w *writer) find(t *model.Type, filter map[string]any, do plan.Action) ([]n
 		if b.err != nil {
 			return nil, b.err
 		}
-		rows, err := w.tx.Query(w.ctx, b.sql.String(), b.args...)
-		if err != nil {
-			return nil, err
-		}
-		uids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		uids, err := w.uidsOf(b)
 		if err != nil {
 			return nil, err
 		}
@@ -326,26 +327,31 @@ func (w *writer) find(t *model.Type, filter map[string]any, do plan.Action) ([]n
 	return out, nil
 }
 
+// uidsOf runs a statement that gives uids.
+func (w *writer) uidsOf(b *builder) (uids []int64, err error) {
+	var one pgx.Batch
+	one.Queue(b.sql.String(), b.args...).Query(func(rows pgx.Rows) (err error) {
+		uids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		return err
+	})
+	return uids, w.tx.send(w.ctx, &one)
+}
+
 // delete removes the roots and their relations. A column that still holds the uid of a deleted node is
 // harmless: the reads join the node itself, and a uid is never given twice.
-func (w *writer) delete() error {
+func (w *writer) delete() {
 	byType := map[*model.Type][]int64{}
 	for _, n := range w.roots {
 		byType[n.t] = append(byType[n.t], n.uid)
 	}
-	var b pgx.Batch
 	for t, uids := range byType {
 		for _, f := range t.Fields {
 			if k := w.l.links[f]; f.Kind == model.Link && k.kind == linkTable {
-				b.Queue("DELETE FROM "+quote(short(k.table))+" WHERE "+k.src+" = ANY($1)", uids)
+				w.last.Queue("DELETE FROM "+quote(short(k.table))+" WHERE "+k.src+" = ANY($1)", uids)
 			}
 		}
-		b.Queue("DELETE FROM "+quote(t.Name)+" WHERE uid = ANY($1)", uids)
+		w.last.Queue("DELETE FROM "+quote(t.Name)+" WHERE uid = ANY($1)", uids)
 	}
-	if b.Len() == 0 {
-		return nil
-	}
-	return w.tx.SendBatch(w.ctx, &b).Close()
 }
 
 func sortedKeys(obj map[string]any) []string {
@@ -516,12 +522,10 @@ func (w *writer) resolve() error {
 			groups[group{f.Unique, f.Name}] = append(groups[group{f.Unique, f.Name}], arg)
 		}
 	}
+	var b pgx.Batch     // one exchange for all of them
 	if len(locks) > 0 { // no index can cover several tables, so the writers of a value take turns
-		if _, err := w.tx.Exec(w.ctx, "SELECT pg_advisory_xact_lock(h) FROM (SELECT DISTINCT hashtextextended(v, 0) AS h FROM unnest($1::text[]) AS u(v) ORDER BY h) s", locks); err != nil {
-			return err
-		}
+		b.Queue("SELECT pg_advisory_xact_lock(h) FROM (SELECT DISTINCT hashtextextended(v, 0) AS h FROM unnest($1::text[]) AS u(v) ORDER BY h) s", locks)
 	}
-	var b pgx.Batch // one round trip for all of them
 	for g, args := range groups {
 		f, col, list := g.t.Field(g.field), "uid", any(nil)
 		if f == nil {
@@ -551,7 +555,7 @@ func (w *writer) resolve() error {
 	if b.Len() == 0 {
 		return nil
 	}
-	return w.tx.SendBatch(w.ctx, &b).Close()
+	return w.tx.send(w.ctx, &b)
 }
 
 // existing returns the node that obj names, if there is one, and by which name. The names of two nodes are an

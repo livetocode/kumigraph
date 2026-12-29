@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/livetocode/kumigraph/internal/x"
 	"github.com/livetocode/kumigraph/model"
 	"github.com/livetocode/kumigraph/plan"
@@ -41,11 +39,7 @@ func (w *writer) locked(t *model.Type, uids []int64) ([]int64, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
-	rows, err := w.tx.Query(w.ctx, b.sql.String(), b.args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
+	return w.uidsOf(b)
 }
 
 // checkNew verifies the nodes that the mutation created, once they have their values and their links.
@@ -75,6 +69,9 @@ func (w *writer) checkNew() error {
 		b.filter(g.Expr, t, "a")
 		if b.err != nil {
 			return b.err
+		}
+		if err := w.send(); err != nil {
+			return err
 		}
 		var allowed int
 		if err := w.tx.QueryRow(w.ctx, b.sql.String(), b.args...).Scan(&allowed); err != nil {
