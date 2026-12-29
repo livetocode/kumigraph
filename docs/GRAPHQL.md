@@ -111,6 +111,8 @@ A type may have both, and several `@id` fields. An `@id` field can be `String`, 
 > **= Same.** The `ID` values of a database that you import are kept: links in your clients go on working.
 >
 > **+ Better.** Uniqueness is guaranteed by an index of PostgreSQL, not only by a check of the transaction.
+>
+> **+ Better.** Two types that take their `@id` from the same interface can hold the same value, and be linked. Dgraph may [link the node to itself](COMPATIBILITY.md#what-dgraph-gets-wrong).
 
 ### `@search`
 
@@ -152,6 +154,8 @@ A field whose type is another type is a relation. `@hasInverse(field: ...)`, on 
 
 A type gets the fields of its interfaces: do not repeat them. An interface has `query`, `get` (with an `ID` or an `@id(interface: true)`), `aggregate`,
 `update` and `delete`, but no `add`. Give the fields of one type with a fragment. A union can be the type of a relation. Its filter chooses members with `memberTypes`.
+
+> **+ Better.** An interface finds all the nodes of its types. In Dgraph, the nodes that are older than the interface [are missing](COMPATIBILITY.md#what-dgraph-gets-wrong).
 
 ```graphql run
 mutation {
@@ -295,8 +299,6 @@ mutation { addShop(input: [{ name: "Harbor", at: { latitude: 45.50, longitude: -
 { queryBook @cascade(fields: ["reviews"]) { title reviews(filter: { stars: { eq: 5 } }) { stars } } }
 ```
 
-> **+ Better.** `@cascade` with two sort keys gives every node. Dgraph loses some.
-
 ### Aggregates
 
 `aggregateBook` counts and computes over the nodes of a filter. Each list also has its own: `reviewsAggregate`. Numbers have `Min`, `Max`, `Sum` and `Avg`; texts and dates have `Min` and `Max`.
@@ -358,6 +360,8 @@ mutation { addBook(input: [{ sku: "b2", title: "Kindred", price: 8.5 }], upsert:
 ```
 
 > **+ Better.** Upserting a node with the values that it already has writes nothing: a job that sends everything again each night mostly reads.
+>
+> **+ Better.** A node can link to one that comes later in the same upsert. Dgraph [refuses the mutation](COMPATIBILITY.md#what-dgraph-gets-wrong).
 
 ### Update
 
@@ -456,6 +460,6 @@ Send the whole new schema to `/admin/schema`, or use `updateGQLSchema` on `/admi
 | | Kumigraph |
 |---|---|
 | **Look at these before migrating** | two operators on one field are refused; dates keep microseconds; some `@auth` rules are stricter |
-| **Better** | consistent inverse links; wider word search; conflicts retried; one SQL statement for each query; durable writes; transactional schema changes; `@cascade` and nested aggregates that Dgraph gets wrong |
+| **Better** | consistent inverse links; wider word search; conflicts retried; one SQL statement for each query; durable writes; transactional schema changes; [answers that Dgraph gets wrong](COMPATIBILITY.md#what-dgraph-gets-wrong) |
 | **Not supported** | DQL, `@custom`, `@lambda`, `@default`, federation, vector search, filters on polygons, ACL and tenants |
 | **Limits of PostgreSQL** | `@search(by: [exact])` refuses a text above about 2,700 bytes once compressed; names of types have 63 characters at most, and cannot be `uid_seq` nor start with `pg_` |

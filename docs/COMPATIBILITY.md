@@ -40,6 +40,23 @@ During a migration, the [relay](MIGRATION.md) does it with your own queries and 
 `compat/faults/faults.py` kills, freezes, cuts off and fills up PostgreSQL, Kumigraph, the relay and Dgraph while six clients write. Then it counts.
 No accepted write was lost, and none was half done. Not tried: a power cut of the machine, a disk that lies, the failover of a real PostgreSQL cluster.
 
+## What Dgraph gets wrong
+
+Comparing the two on real data also showed answers of Dgraph that are not right. Most come without an error, so an application does not notice.
+We reproduced each of them on an empty Dgraph v25.5.1; `server/wrong_test.go` and `server/filter_test.go` check what Kumigraph does.
+
+| What you do | Dgraph v25.5.1 | Kumigraph |
+|---|---|---|
+| Add an interface to a type that already has nodes, then query the interface | The older nodes are missing, from the counts too, even after an update: a node keeps the interfaces that its type had when it was created | All the nodes |
+| Add a project `atlas` linked to the team `atlas`, when both types take their `@id` from one interface | The project is linked to itself, and the team has no project | The project is linked to the team |
+| Filter with `{ day: { ge: 4, lt: 7 } }`, given in a variable | One of the two conditions is applied, picked at random: the same request has two answers | Refused: *expects only one filter function* |
+| Delete a node that others link to, by a field without `@hasInverse` | `has` still finds the link, and reading a required field through it is an error. Dgraph [considers this expected](https://github.com/dgraph-io/dgraph/issues/5366) | The link is gone |
+| Upsert two nodes, the first one linked to the second | *Only aggregation/math functions allowed inside empty blocks* | Both are written |
+
+If you stay with Dgraph: write a link between two nodes with the same `@id` in an `update` after the `add`, and put the second condition of a filter in an `and`.
+
+During a migration, the relay reports these answers as differences. Kumigraph is not the one to correct.
+
 ## Known differences
 
 [GRAPHQL.md](GRAPHQL.md) has them all, next to the feature that they concern, with a [summary](GRAPHQL.md#summary-of-the-differences).

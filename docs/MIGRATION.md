@@ -111,6 +111,7 @@ A write made during the export is in the export and in the queue. Doing it again
 | `twice` | The other one may have the write twice: the copy was interrupted, and the node has no `@id` |
 
 A page without a complete order (`first` without a sort on a unique field) may differ without an error: it is counted apart, as `page`.
+Some differences come from [answers that Dgraph gets wrong](COMPATIBILITY.md#what-dgraph-gets-wrong), such as an interface that misses older nodes.
 Leave the relay in place for as long as it takes to see all that your application does: nightly jobs, monthly reports.
 
 ## 4. Switch
