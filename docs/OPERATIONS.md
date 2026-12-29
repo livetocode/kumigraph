@@ -44,6 +44,7 @@ The chart was tried on Kubernetes 1.35 (k3s), with two servers, the relay, a Dgr
 - **PostgreSQL** does most of the work. Start with 2 CPUs and 4 GB for a database that fits in memory, with `shared_buffers` at a quarter of it, and `random_page_cost=1.1` on SSD.
 - **Kumigraph** needs 250m of CPU and 256 MB to start with, and 1 GB as a limit. Add replicas for simple queries, which cost more in Go than in SQL.
 - **Connections**: each server opens as many as `pool_max_conns` in the URL. Keep the sum under `max_connections`. With PgBouncer, use the session mode.
+  On a shared PostgreSQL, the limit is often the one of the role (`SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user`; -1 is none). An upgrade runs one more server for a moment, and an import, an export or a `psql` needs some too: with 2 servers of 4 connections, ask for 20.
 
 ## Configure
 
@@ -341,6 +342,7 @@ For a **new major version of PostgreSQL**, follow its own procedure. The statist
 | Symptom | Meaning | Do |
 |---|---|---|
 | `/health` answers 503 | PostgreSQL does not answer | Look at PostgreSQL. Servers come back by themselves |
+| Errors for some seconds, then all is well | PostgreSQL switched to another server, for a failure or for maintenance. We saw about 40 seconds on a real cluster | Nothing in Kumigraph: it connects again by itself. Let the batches retry for longer than a switch takes |
 | *the server is busy with other large answers* | The memory for answers is used | Page the large queries, or raise `-max-answer` with the memory |
 | *may be done or not* in an error | The connection was lost, or the time was over, during the last writes and the commit | Send it again: harmless with `upsert` |
 | *the mutation is done, but its answer cannot be given* | The nodes of the payload are more than `-max-answer`, or the memory for answers is used | Do not send it again. Ask for fewer fields in the payload |

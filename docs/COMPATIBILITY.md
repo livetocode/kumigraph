@@ -38,7 +38,8 @@ During a migration, the [relay](MIGRATION.md) does it with your own queries and 
 ## When things break
 
 `compat/faults/faults.py` kills, freezes, cuts off and fills up PostgreSQL, Kumigraph, the relay and Dgraph while six clients write. Then it counts.
-No accepted write was lost, and none was half done. Not tried: a power cut of the machine, a disk that lies, the failover of a real PostgreSQL cluster.
+No accepted write was lost, and none was half done. Not tried: a power cut of the machine, a disk that lies.
+A real PostgreSQL cluster once switched to another server under Kumigraph: it connected again by itself after about 40 seconds. We did not check what happens to the writes in progress at that moment.
 
 ## What Dgraph gets wrong
 

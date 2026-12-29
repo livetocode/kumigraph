@@ -67,6 +67,12 @@ kumigraph -db "$DATABASE_URL" -addr 127.0.0.1:8090
 **Memory.** The import holds the values in memory. Start with 1.3 times the size of the uncompressed file (`gunzip -c g01.rdf.gz | wc -c`). For example, 2 GB for 10.8 million triples and 1.5 GB of RDF, in half a minute. An export with a few very long values, of many MB each, needs more.
 A container that has less is killed without a message (exit code 137). Then empty the database, and start again with more.
 
+**The schema** must be the one that this Dgraph has, and not the one of your repository, which may be ahead. The export has it:
+
+```bash
+gunzip -c g01.gql_schema.gz | jq -r '.[0].Schema' > schema.graphql
+```
+
 Identifiers (`0x…`), passwords and links are kept. The import names what it cannot place, such as the data of a field that the schema no longer has.
 Point a test environment of your application at it.
 
@@ -85,6 +91,13 @@ relay -dgraph http://dgraph:8080 -kumigraph http://kumigraph:8080 -file relay.db
 
 `relay` is in the image of Kumigraph: `--entrypoint /relay`. The application uses the address of the relay instead of the one of Dgraph. Nothing else changes. On Kubernetes: `relay.enabled=true` and `relay.dgraph=http://dgraph-alpha:8080` in the chart.
 
+Before you start:
+
+- **Every write must go through the relay**: also the nightly jobs, the scripts, the updates of the schema and the tools on somebody's machine. One that goes straight to Dgraph is missing in Kumigraph, and so is a restore of Dgraph. The relay cannot see it: Kumigraph has to be filled again. If you can, let only the relay reach Dgraph.
+- **Put the address of the relay where the deployment of the application takes it from.** Changed by hand in the cluster, it goes back to Dgraph at the next deployment. Check it after each one.
+- **One admin token for all**: the relay gives both databases what the application sends, so Dgraph, Kumigraph and the relay need the same.
+- **Give the relay a fast disk** (`relay.storage.storageClassName` in the chart): each write waits for it. On a network volume of hard disks, a batch of many small writes, one after the other, took about 25 % longer with the relay.
+
 ### Fill Kumigraph while the application runs
 
 In this order, or writes may be missed:
@@ -95,6 +108,16 @@ In this order, or writes may be missed:
 4. Start Kumigraph, then `POST /relay/resume`: the queue empties.
 
 A write made during the export is in the export and in the queue. Doing it again gives the same node. The exception is a type without `@id`: a node that was added during the export may exist twice. Stop the writes of these types for that time.
+
+**On Kubernetes, or to fill it again**, the same order has a few more steps. `kubectl port-forward` gives access to `/relay/...`, with the admin token.
+
+1. Check in `/relay/status` that Dgraph is the active database. Pause, clear the queue, and export.
+2. Copy the files, and compare their size with the original: `kubectl exec` and `kubectl cp` may cut a large file without an error. `gzip -t` finds it too.
+3. Stop the servers: `kubectl scale deploy/kumigraph --replicas=0`. The application does not notice: Dgraph answers.
+4. Empty the database of Kumigraph, or take a new one, and import.
+5. Start the servers, and wait until they are ready. `POST /relay/clear-problems` removes the problems of the old copy. Then resume.
+
+If a step fails, leave the relay paused and start again: the application stays on Dgraph.
 
 ### Watch the differences
 
@@ -113,6 +136,15 @@ A write made during the export is in the export and in the queue. Doing it again
 A page without a complete order (`first` without a sort on a unique field) may differ without an error: it is counted apart, as `page`.
 Some differences come from [answers that Dgraph gets wrong](COMPATIBILITY.md#what-dgraph-gets-wrong), such as an interface that misses older nodes.
 Leave the relay in place for as long as it takes to see all that your application does: nightly jobs, monthly reports.
+
+### Compare everything once
+
+The relay only compares what passes through it. Before the switch, also compare the nodes that nobody reads. Ask each database directly, and not through the relay, while nothing writes:
+
+1. The number of nodes of each type: `aggregateBook { count }`.
+2. The nodes themselves, with all their fields and the `@id` of their links, in pages sorted by a unique field. Sort the lists of links before comparing: their order is free.
+
+Compare the errors too: a required link to a deleted node is one in both. Such a reading takes memory in Dgraph: choose a quiet moment.
 
 ## 4. Switch
 
