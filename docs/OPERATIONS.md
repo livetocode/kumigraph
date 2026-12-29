@@ -10,8 +10,8 @@ Installing, watching, saving and changing a Kumigraph in production.
 The image is [`livetocode/kumigraph`](https://hub.docker.com/r/livetocode/kumigraph) on Docker Hub, for amd64 and arm64. It is about 20 MB, without a shell and without rights. It holds three programs: `kumigraph`, which it starts, `relay` and `record`.
 
 ```bash
-docker run --rm livetocode/kumigraph:0.7.1 -help
-docker run --rm --entrypoint /relay livetocode/kumigraph:0.7.1 -help
+docker run --rm livetocode/kumigraph:0.7.2 -help
+docker run --rm --entrypoint /relay livetocode/kumigraph:0.7.2 -help
 ```
 
 In production, name an exact version: `latest` and `0.2` move with the releases. The chart uses the version that it was made for.
@@ -325,7 +325,7 @@ KEEP=no ./refresh-dev.sh /exports
 - **Your own check** is a command in `CHECK`, with the URL of the new database in `DATABASE_URL`. When it fails, the new database is emptied.
 - **After the switch**, a server that does not become ready within 5 minutes gets its database of before again.
 - **To go back** in the morning: `./refresh-dev.sh --back`. The other database is as it was at the switch, until the next refresh.
-- Run it in a pod, one at a time (`concurrencyPolicy: Forbid`), in an image that has a shell, `psql`, `kubectl` and `kumigraph` (`COPY --from=livetocode/kumigraph:0.7.1 /kumigraph /usr/local/bin/`). Give it the memory of [an import](MIGRATION.md#2-try-a-copy). Its service account reads the three secrets, patches `kumigraph-active`, and patches and watches the deployment.
+- Run it in a pod, one at a time (`concurrencyPolicy: Forbid`), in an image that has a shell, `psql`, `kubectl` and `kumigraph` (`COPY --from=livetocode/kumigraph:0.7.2 /kumigraph /usr/local/bin/`). Give it the memory of [an import](MIGRATION.md#2-try-a-copy). Its service account reads the three secrets, patches `kumigraph-active`, and patches and watches the deployment.
 - The names of the secrets, of their key and of the deployment are variables, at the top of the script.
 
 ## Upgrade
