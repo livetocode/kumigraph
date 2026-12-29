@@ -10,7 +10,7 @@ import (
 	"github.com/livetocode/kumigraph/postgres"
 )
 
-// Dgraph writes its dates in UTC, whatever the time zone in the configuration of PostgreSQL.
+// The dates are read in UTC, whatever the time zone in the configuration of PostgreSQL.
 func TestDatesAreInUTC(t *testing.T) {
 	ctx, url := context.Background(), testdb.New(t)
 	open := func() *Server {

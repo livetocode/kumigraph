@@ -97,7 +97,7 @@ You only write types. Dgraph and Kumigraph generate `Query`, `Mutation`, and the
 | `[Float!] @embedding` | `real[]` | stored and read; no vector search |
 | a list of scalars | an array | |
 
-> **! Different.** Dates keep microseconds. Dgraph keeps nanoseconds.
+> **! Different.** Dates keep microseconds, and are read in UTC: `20:00:00-05:00` comes back as `01:00:00Z`, the same instant. Dgraph keeps nanoseconds, and the offset that was written.
 >
 > **+ Better.** A list of scalars keeps the order in which it was written. Dgraph sorts it by a hash.
 
@@ -459,7 +459,7 @@ Send the whole new schema to `/admin/schema`, or use `updateGQLSchema` on `/admi
 
 | | Kumigraph |
 |---|---|
-| **Look at these before migrating** | two operators on one field are refused; dates keep microseconds; some `@auth` rules are stricter |
+| **Look at these before migrating** | two operators on one field are refused; dates keep microseconds and come back in UTC; some `@auth` rules are stricter |
 | **Better** | consistent inverse links; wider word search; conflicts retried; one SQL statement for each query; durable writes; transactional schema changes; [answers that Dgraph gets wrong](COMPATIBILITY.md#what-dgraph-gets-wrong) |
 | **Not supported** | DQL, `@custom`, `@lambda`, `@default`, federation, vector search, filters on polygons, ACL and tenants |
 | **Limits of PostgreSQL** | `@search(by: [exact])` refuses a text above about 2,700 bytes once compressed; names of types have 63 characters at most, and cannot be `uid_seq` nor start with `pg_` |

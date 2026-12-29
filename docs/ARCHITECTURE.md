@@ -145,7 +145,7 @@ ORDER BY t1."name" NULLS LAST, t1.uid
 - **Pages first.** The page is chosen with the few columns that it needs, before relations are read.
 - **Streaming.** The root list comes one row at a time, so a large answer is never whole in the memory of PostgreSQL.
 - **JIT is off.** Its compilation takes longer than these queries. `jit=on` in the URL turns it on again.
-- **Dates are in UTC**, as Dgraph writes them, whatever the time zone of PostgreSQL.
+- **Dates are in UTC**, whatever the time zone of PostgreSQL.
 
 ## Writes
 
