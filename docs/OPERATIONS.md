@@ -120,6 +120,8 @@ Behind a load balancer, each reading may reach another replica: the page then li
 
 **Probes.** `/health?live` only says that the program runs: use it for liveness. `/health` also asks PostgreSQL: use it for readiness. The chart does. A liveness probe that depends on the database would restart every server when the database is the one in trouble.
 
+**Start.** The server waits up to 2 minutes for a PostgreSQL that does not answer, and says so in its log. It stops at once when PostgreSQL refuses it, for a wrong password for example. The startup probe of the chart leaves 5 minutes in all.
+
 ### Subscriptions
 
 Their cost is read queries on PostgreSQL, and **each replica asks its own**. At each `-poll-interval`, one second by default:

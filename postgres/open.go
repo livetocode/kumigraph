@@ -2,11 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -45,4 +48,31 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return err
 	}
 	return pgxpool.NewWithConfig(ctx, c)
+}
+
+// Ready waits until PostgreSQL answers, for the time of a failover or of a network that is not there yet, as in a new pod.
+// A program that stops instead is started again later and later by Kubernetes. A refusal, such as a wrong password, does
+// not go away by itself: it is returned at once.
+func Ready(ctx context.Context, pool *pgxpool.Pool, most time.Duration) error {
+	end := time.Now().Add(most)
+	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
+		err := pool.Ping(ctx)
+		if err == nil || ctx.Err() != nil || time.Now().Add(wait).After(end) {
+			return err
+		}
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) {
+			if !stops(pg) && pg.Code != "53300" { // too many connections: the server that this one replaces has some
+				return err
+			}
+		} else if !unreachable(err) {
+			return err
+		}
+		slog.WarnContext(ctx, "waiting for PostgreSQL", "error", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
 }

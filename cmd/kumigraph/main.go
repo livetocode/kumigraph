@@ -160,7 +160,7 @@ func main() {
 	}
 	s.Store.Pool, err = postgres.Open(ctx, *db)
 	check(err)
-	check(s.Store.Pool.Ping(ctx))
+	check(postgres.Ready(ctx, s.Store.Pool, 2*time.Minute)) // less than the startup probe of the chart allows
 	if *load != "" {
 		importRDF(ctx, s, string(input), *load, old)
 		return
